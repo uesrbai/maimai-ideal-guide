@@ -12,6 +12,17 @@
 
 依赖：Python 3.11+、opencv-python（需要 SIFT，4.4 以上自带）、numpy、ffmpeg。
 
+## v12 独立稳定性指标 shake_metric.py
+
+```
+python shake_metric.py out_stab/compare.mp4 --half left       # 原片
+python shake_metric.py out_stab/compare.mp4 --half right      # 成品
+python shake_metric.py out_cab/rectified.mp4 --stationary --exclude 0.5,0.5,0.25   # 回正版：另报慢漂，排除屏幕
+python ../tools/stability_regress.py <YOLO训练集目录>          # 回归（合成用例 + 已有的原片成品）
+```
+只看画面、不用锁定：KLT 跟踪 + RANSAC 主运动剔除音符/手，长轨迹减自身平滑取共模 = 高频抖动（px，1080 宽）。
+stabilize.py 出片后自动跑一遍写进 stab_report.txt。合成数据上与真值误差 ≤6%，噪声底 0.09 px（见 docs/HANDOFF.md §8）。
+
 ## v11 自动初始化（不再手动标点）autoinit.py + calibrate.py
 
 ```

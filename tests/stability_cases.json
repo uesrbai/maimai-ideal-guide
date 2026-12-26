@@ -1,0 +1,16 @@
+{
+  "_说明": "稳定性回归用例。video 相对仓库根目录；视频不存在的用例自动跳过（原片不在仓库里）。args 传给 shake_metric.py。max_p95: 验收上限（px，1080 宽），null 表示只和基线比。synthetic 用例由 tools/stability_regress.py 自动生成。",
+  "cases": [
+    {"name": "合成 防抖 完美锁定", "synthetic": {"jitter": 2.0, "lock_noise": 0.0, "seed": 7}, "half": "right", "max_p95": 0.3},
+    {"name": "合成 防抖 锁定误差0.5px", "synthetic": {"jitter": 2.0, "lock_noise": 0.5, "seed": 7}, "half": "right", "max_p95": 2.5},
+    {"name": "合成 原片侧", "synthetic": {"jitter": 2.0, "lock_noise": 0.0, "seed": 7}, "half": "left", "max_p95": null},
+
+    {"name": "5980 防抖 原片", "video": "data/IMG_5980/out_stab/compare.mp4", "half": "left", "max_p95": null},
+    {"name": "5980 防抖 成品", "video": "data/IMG_5980/out_stab/compare.mp4", "half": "right", "max_p95": 2.0},
+    {"name": "5980 机台版", "video": "data/IMG_5980/out_cab/rectified.mp4", "args": ["--stationary", "--exclude", "0.5,0.5,0.25"], "max_p95": null},
+    {"name": "4861 防抖 成品", "video": "data/IMG_4861/out_stab/compare.mp4", "half": "right", "max_p95": 2.0},
+    {"name": "4861 机台版", "video": "data/IMG_4861/out_cab/rectified.mp4", "args": ["--stationary", "--exclude", "0.5,0.5,0.25"], "max_p95": null},
+    {"name": "5044 防抖 成品", "video": "data/IMG_5044/out_stab/compare.mp4", "half": "right", "max_p95": 2.0},
+    {"name": "5044 机台版", "video": "data/IMG_5044/out_cab/rectified.mp4", "args": ["--stationary", "--exclude", "0.5,0.5,0.25"], "max_p95": null}
+  ]
+}

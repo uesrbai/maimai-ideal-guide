@@ -21,7 +21,7 @@ modes
 usage: python stabilize.py video.mp4 lock.npz out_dir [--mode smooth|tripod]
                                                      [--sigma 0.6] [--zoom auto|1.10]
 writes out_dir/stabilized.mp4, out_dir/compare.mp4 (original | stabilized),
-       out_dir/stab_report.txt
+       out_dir/stab_report.txt（含独立稳定性指标，--no-metric 关闭）
 """
 import argparse, os, subprocess
 import cv2
@@ -54,6 +54,7 @@ def main():
     ap.add_argument('--sigma', type=float, default=0.6, help='seconds (smooth mode)')
     ap.add_argument('--zoom', default='auto')
     ap.add_argument('--compare-width', type=int, default=1080)
+    ap.add_argument('--no-metric', action='store_true', help='不跑独立稳定性指标（shake_metric.py）')
     a = ap.parse_args()
     os.makedirs(a.out, exist_ok=True)
 
@@ -153,6 +154,19 @@ def main():
             print('frame', i, flush=True)
     for e in (e1, e2):
         e.stdin.close(); e.wait()
+    if not a.no_metric:
+        # 独立指标：只看成品画面，不用锁定（锁定的自证数字见上面）
+        import sys
+        sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+        import shake_metric as sm
+        cmp_path = os.path.join(a.out, 'compare.mp4')
+        lines = ['independent metric (shake_metric.py, KLT on static features, px @1080 wide):']
+        for half, label in (('left', 'original  '), ('right', 'stabilized')):
+            st, _ = sm.measure(cmp_path, half=half)
+            lines.append(f'  {label}: ' + sm.fmt(st))
+        txt = '\n'.join(lines) + '\n'
+        print(txt, end='')
+        open(os.path.join(a.out, 'stab_report.txt'), 'a').write(txt)
     print('done')
 
 
