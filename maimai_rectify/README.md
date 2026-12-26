@@ -12,6 +12,17 @@
 
 依赖：Python 3.11+、opencv-python（需要 SIFT，4.4 以上自带）、numpy、ffmpeg。
 
+## v13 内外圈联合锁定 jointlock.py
+
+按键（凸出）和黑色边沿（也凸出）都是“屏幕单应 + 高度 × 视差”：`G_h = G_s + h·v·e3ᵀ`，视差只随相机姿态慢变。
+所以每帧屏幕位姿由 8 个判定点 + 8 个按键共同决定，按键层严格等于屏幕层 + 平滑视差（不需要相机内参）。
+```
+python jointlock.py analyze lockS.npz lockB.npz
+python jointlock.py fuse lockS.npz lockB.npz lockSf.npz lockBf.npz
+python dotlock.py sdr.mp4 track2.npz lockJ.npz --eval --init lockSf.npz --joint lockBf.npz --joint-buttons lockJB.npz
+```
+仿真（判定点被手挡时）屏幕误差 p95 10.1 → 2.9 px；两层相对抖动消失。详见 docs/HANDOFF.md §8。
+
 ## v12 独立稳定性指标 shake_metric.py
 
 ```

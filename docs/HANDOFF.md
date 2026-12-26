@@ -274,3 +274,64 @@ python rescue.py sdr.mp4 track_cal.npz track_cal_template.png track2.npz
   可能让 RANSAC（阈值 1 px @540 宽）剔掉更多点。拿到原片后先看“覆盖”和“每帧轨迹数”，再决定要不要放宽阈值或改成分区域拟合。
 - 原片用例的验收上限：防抖成品 p95 ≤ 2 px（HANDOFF P0-4）。机台版暂时只和基线比。
 - 判定点/按键位置的检查仍用 verify_output.py / verify_buttons_view.py（它们用画面里的点，也是独立的），还没并进回归。
+
+### 2026-12-26：内外圈联合锁定（jointlock.py）
+
+用户反馈：定点还有问题；内圈（屏幕）和外圈（按键）要同步识别；tap/hold/star 也可以辅助定位；重点是防抖和回正，侧拍回正的偏离要尽量做好。
+
+**物理模型（核心发现，用 data/ 三段全部帧验证）**
+屏幕平面上的点 (x,y) 在画面里是 G_s·(x,y,1)；高度为 h 的平面上同一 (x,y) 是 `G_h = G_s + h·v·e3ᵀ`（v = 屏幕法线方向的消失点）。
+不需要相机内参，所以不受 iPhone EIS 改内参影响（poselock 失败的原因）。记按键层视差 w = h_key·v：
+
+| 素材 | 按键直接用屏幕单应投影 | 屏幕单应 + 平滑视差（1 s） |
+|---|---|---|
+| 5980 | 53 px | 1.5 px（p95 4.2） |
+| 4861 | 1.2 px（按键层没做过 ringshift） | 1.2 px（p95 5.5） |
+| 5044 | 53 px | 0.4 px（p95 4.8） |
+
+- 视差 w 按 1 秒平滑后精度不变 → **按键每帧的抖动完全由屏幕单应决定**，视差只是慢变量。两层应当一起解。
+- 黑色边沿也是凸在屏幕前的一层：edgecrop 拟合的边沿偏心方向与 w 一致（夹角余弦 0.90 / 1.00），高度约为按键的 0.33～0.39 倍（5980 / 5044）。
+  即两层渲染、ringshift、edgecrop 补的是同一个物理量。
+
+**新增 / 修改**
+- `maimai_rectify/jointlock.py`
+  - `analyze lockS lockB`：看模型在某段素材上的吻合度。
+  - `fuse lockS lockB outS outB`：两套独立锁定融合：每帧屏幕单应由 8 点 + 8 键共同决定，按键层 = 屏幕层 + 平滑视差（两层严格一致），输出带 `parallax` 字段。
+  - `solve_frame(...)`：单帧联合求解器（判定点 + 按键 + 判定时刻音符 + 行进音符轨道约束），soft_l1，按有效约束数和观测角度覆盖自动降自由度（单应→仿射→相似→平移）。
+- `dotlock.py --joint parallax.npz [--joint-buttons outB.npz]`：锁定时就用原始检测联合求解（判定点在屏幕层找，按键在“屏幕层 + 视差”的按键视图里找），并写出一致的按键层。
+- `tools/sim_jointlock.py`：受控仿真（真值 = 5980 真实相机运动和视差；模拟遮挡、噪声、音符）。
+
+**推荐流程**
+```bash
+python dotlock.py sdr.mp4 track2.npz lockS.npz --eval --init reloc.npz
+python dotlock.py sdr.mp4 track2.npz lockB.npz --eval --init lockS.npz --buttons-only
+python jointlock.py fuse lockS.npz lockB.npz lockSf.npz lockBf.npz          # 估视差，两层一致
+python dotlock.py sdr.mp4 track2.npz lockJ.npz --eval --init lockSf.npz --joint lockBf.npz --joint-buttons lockJB.npz
+python render3.py sdr.mp4 track2.npz out cabinet 720 lockJ.npz lockJB.npz   # 不再需要 ringshift
+python stabilize.py sdr.mp4 lockJ.npz out_stab
+```
+
+**结果**
+- 仿真（5980 真实运动，600 帧，判定点/按键/音符检测噪声 1/1.5/2 px，手臂遮挡判定点 60% 帧、按键 50% 帧，10% 帧判定点全无）：
+
+| 帧类别 | 只用判定点 p50/p95 | 判定点 + 按键 | + 音符轨道约束 |
+|---|---|---|---|
+| 全部 | 3.4 / 10.1 | 1.2 / 2.9 | 1.2 / 2.6 |
+| 判定点 2～5 个可见 | 5.2 / 10.4 | 1.4 / 2.8 | 1.4 / 2.7 |
+| 判定点 ≤1 个 | 7.6 / 11.7 | 1.9 / 6.7 | 1.8 / 4.7 |
+
+  （屏幕 8 点误差，px 全分辨率。按键也被大面积挡住的极端情况下，联合与只用判定点持平；音符轨道约束在极端情况下反而变差，所以默认不用。）
+- data/ 三段 `fuse`：判定点相对原锁定只动 p50 0.1～0.5 px；两层之间的相对高频抖动 p95 从 1.91 / 1.56 / 0.63 px 降到 0（自测数字）。
+- 5044 伪视频端到端（track auto → calibrate → dotlock → fuse → dotlock --joint）：跑通；判定点相对标注 p50 1.8 / p95 2.3 px，与原流程持平
+  （这段很稳，平均 5.4/8 个点可见，没多少可补；收益要在遮挡多的段落验证）。
+
+**关于音符**
+- 单帧里只知道音符“在某条轨道上”（垂直方向 1 个约束），离圆心近、力臂短，加上星星滑条离开轨道的外点，仿真里只在中等遮挡时有帮助。
+- 更有用的两种用法（需要连续帧 / 谱面）：① 音符在连续帧里沿轨道匀速外移，一条音符轨迹 = 一条轨道直线（2 个约束），并能抗外点；
+  ② 谱面 + 音频对点（audio_sync / chart 已有）知道判定时刻，此刻音符正好在第 k 个判定点上 = 一个已知位置的点（`solve_frame(hits=...)` 已支持）。
+  这两项的检测器要在原片上做。
+
+**回正偏离（下一步）**
+- 有了“屏幕 + 高度 × 视差”的统一模型，回正渲染可以按每个半径处的高度（屏幕 0、黑色边沿约 0.35、按键 1）连续地取样，
+  替代现在的两层拼接 + 径向重排 + 固定 edgecrop：拼缝和重影从原理上消失，黑边的遮挡随每帧视角变化正确预测，而不是全片固定一个裁切。
+  真正 3D 的侧壁仍会有少量偏离（不可避免），但可以按视角大小自动收紧裁切。需要原片验证。

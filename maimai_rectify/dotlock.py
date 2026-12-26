@@ -9,6 +9,10 @@ fixed positions. Corrections are smoothed lightly over time (the correction,
 not the camera motion, so fast handheld moves do not lag).
 
 usage: python dotlock.py sdr_video.mp4 track2.npz out.npz [--eval] [--init earlier_lock.npz]
+       [--joint parallax.npz [--joint-buttons outB.npz]]
+  --joint: 内外圈联合锁定（jointlock.py）。parallax.npz 是带 'parallax' 字段的锁定文件（jointlock.py fuse 的输出），
+           每帧用屏幕层找判定点、用“屏幕层 + 视差”找按键，两者一起解同一个屏幕单应；
+           --joint-buttons 同时写出严格一致的按键层（= 屏幕层 + 视差），给 render3.py 当 button_lock。
 writes out.npz with Hcan (canonical poses) + status/far, and prints the dot
 offsets before and (with --eval) after locking.
 """
@@ -279,6 +283,28 @@ def measure16(fr_gray, Hc, A, tpls, btpls):
     return pos, w, np.concatenate([EXP, BEXP_D]), dsc, dpos, bsc, valid
 
 
+def key_layer(Hc, w):
+    """按键层的规范位姿（源像素 -> 按键平面规范坐标）= 屏幕层 + 视差。"""
+    import jointlock as jl
+    return np.linalg.inv(jl.layer_G(np.linalg.inv(Hc), w))
+
+
+def joint_step(fg, Hc, w, A, tpls, btpls):
+    """一轮联合测量 + 求解。返回 (新 Hc, 用上的观测数, 判定点位置(dot view), 判定点分数, 按键分数)。"""
+    import jointlock as jl
+    g = cv2.warpPerspective(fg, A @ Hc, (S, S)).astype(np.float32)
+    dpos, dsc = find_dots(g, tpls)
+    dots = cv2.perspectiveTransform(np.nan_to_num(dpos)[None], np.linalg.inv(A @ Hc))[0].astype(float)
+    dots[~((dsc > 0.6) & np.isfinite(dpos[:, 0]))] = np.nan
+    Hk = key_layer(Hc, w)
+    bpos, bsc = find_buttons(button_view(fg, Hk), btpls)
+    keys = cv2.perspectiveTransform(np.nan_to_num(bpos)[None], np.linalg.inv(_A_B @ Hk))[0].astype(float)
+    keys[~((bsc > B_MIN) & np.isfinite(bpos[:, 0]))] = np.nan
+    G, info = jl.solve_frame(np.linalg.inv(Hc), w, dots=dots, dot_w=np.clip(dsc, 0, 1),
+                             keys=keys, key_w=np.clip(bsc, 0, 1), key_weight=BTN_W)
+    return np.linalg.inv(G), info.get('n_obs', 0), dpos, dsc, bsc
+
+
 def correction(pos, sc):
     """Correction homography (analysis px) moving found dots to EXP, and #dots used."""
     ok = sc > MIN_SCORE
@@ -376,6 +402,10 @@ def main():
         print('starting from', sys.argv[sys.argv.index('--init') + 1], flush=True)
     A, _, _ = r3.view_matrix(r3.VIEWS['screen'], S)
     live = far <= r3.HOLD_MAX
+    JW = None
+    if '--joint' in sys.argv:
+        JW = np.load(sys.argv[sys.argv.index('--joint') + 1])['parallax'][:n]
+        print('joint lock: dots + keys solve one screen pose (keys through the parallax model)', flush=True)
 
     # templates: median dot patch over well-tracked frames
     good_frames = np.where((status == 0) & (d['inliers'] >= 40))[0]
@@ -392,7 +422,8 @@ def main():
             for k in range(8):
                 cx, cy = int(round(EXP[k, 0])), int(round(EXP[k, 1]))
                 patches[k].append(g[cy - HP: cy + HP + 1, cx - HP: cx + HP + 1])
-            gb = button_view(cv2.cvtColor(fr, cv2.COLOR_BGR2GRAY), Hcan[i])
+            gb = button_view(cv2.cvtColor(fr, cv2.COLOR_BGR2GRAY),
+                             Hcan[i] if JW is None else key_layer(Hcan[i], JW[i]))
             for k in range(8):
                 cx, cy = int(round(BEXP_B[k, 0])), int(round(BEXP_B[k, 1]))
                 bpatches[k].append(gb[cy - B_HP: cy + B_HP + 1, cx - B_HP: cx + B_HP + 1])
@@ -420,6 +451,24 @@ def main():
         if not live[i]:
             continue
         fg = cv2.cvtColor(fr, cv2.COLOR_BGR2GRAY)
+        if JW is not None:
+            Hc1, u, pos, sc, bsc = joint_step(fg, Hcan[i], JW[i], A, tpls, btpls)
+            Hc2, u2, _, _, _ = joint_step(fg, Hc1, JW[i], A, tpls, btpls)     # 第二轮
+            if u2 >= u:
+                Hc1, u = Hc2, u2
+            off0[i], sc0[i] = pos - EXP, sc
+            nbtn[i] = (bsc > B_MIN).sum()
+            if u > 0:
+                C = A @ Hc1 @ np.linalg.inv(Hcan[i]) @ np.linalg.inv(A)
+                disp[i] = cv2.perspectiveTransform(ANCH_PX[None], C.astype(np.float32))[0] - ANCH_PX
+                used[i] = min(u, 8)
+            if u < 4:
+                Ce = edge_correction(fr, Hcan[i], A)
+                if Ce is not None:
+                    disp_edge[i] = cv2.perspectiveTransform(ANCH_PX[None], Ce)[0] - ANCH_PX
+            if i % 1000 == 0:
+                print('measure', i, flush=True)
+            continue
         pos16, w16, exp16, sc, pos, bsc, v16 = measure16(fg, Hcan[i], A, tpls, btpls)
         off0[i], sc0[i] = pos - EXP, sc
         nbtn[i] = (bsc > B_MIN).sum()
@@ -474,6 +523,12 @@ def main():
     print(f'frames locked on >=6 dots {np.sum(used>=6)}, 4-5 {np.sum((used>=4)&(used<6))}, '
           f'2-3 {np.sum((used>=2)&(used<4))}, none {np.sum(live & (used<2))} (of {live.sum()} live)', flush=True)
     np.savez(out, Hcan=Hnew, status=status, far=far, used=used, off_before=off0, score_before=sc0)
+    if JW is not None:
+        HB = np.array([key_layer(Hnew[i], JW[i]) for i in range(n)])
+        if '--joint-buttons' in sys.argv:
+            ob = sys.argv[sys.argv.index('--joint-buttons') + 1]
+            np.savez(ob, Hcan=HB, status=status, far=far, used=used, parallax=JW)
+            print('joint button layer ->', ob, flush=True)
 
     if do_eval:
         off1 = np.full((n, 8, 2), np.nan, np.float32)
@@ -490,7 +545,7 @@ def main():
                 off1[i], sc1[i] = pos - EXP, sc
                 fg = cv2.cvtColor(fr, cv2.COLOR_BGR2GRAY)
                 for Hm, ob_, sb_ in ((Hcan[i], offb0, scb0), (Hnew[i], offb1, scb1)):
-                    bp, bs = find_buttons(button_view(fg, Hm), btpls)
+                    bp, bs = find_buttons(button_view(fg, Hm if JW is None else key_layer(Hm, JW[i])), btpls)
                     ob_[i], sb_[i] = bp - BEXP_B, np.where(bs > B_MIN, 0.99, 0)
         pf = stats('after lock ', off1, sc1, live)
         stats('buttons before', offb0, scb0, live)
