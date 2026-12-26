@@ -38,7 +38,10 @@ NT = 1440                          # 折叠用的角度采样数
 RRp = np.arange(0.8, 1.2, 1 / K)
 DOT_HW, DOT_SR = 0.07, 0.06        # 点对称中心：块半宽、搜索半径（环半径）
 MIN_DOT_SCORE = 0.45
-FULL_H_MIN_DOTS = 7                 # 至少这么多点才解完整单应
+GUARD_STD = 2.0                    # 点对称块的最小标准差（高通后的灰度）
+ADAPTIVE_THR = False               # 按上一步修正量自适应收紧 RANSAC 阈值（实测会让 5980 锁错，默认关）
+USE_JOINT = True                   # 最后用“点 + 判定环边缘”联合精修
+FULL_H_MIN_DOTS = 0                 # 点少于这个数时只更新仿射（实测更差，默认 0 = 总是解完整单应）
 PERSP_GRID = ((0.02, 0.08), (0.006, 0.018))   # (步长, 范围)
 MIN_CONSISTENCY = 0.3              # 8 个点旋转对齐后两两相关的中位数下限
 DOT_ANG_TOL = 14.0                 # 沿环找点：每个点允许偏离均匀分布的角度（°）
@@ -221,7 +224,7 @@ def sym_centre(img, e, hw, sr):
     if R.shape != (2 * (hw + sr) + 1,) * 2:
         return None, 0.0
     inner = R[sr: sr + 2 * hw + 1, sr: sr + 2 * hw + 1][::-1, ::-1].copy()
-    if inner.std() < 2.0:                            # 没有纹理（画面外的填充区）：不可信
+    if inner.std() < GUARD_STD:                      # 纹理太弱（画面外的填充区、平坦区）：不可信
         return None, 0.0
     r = cv2.matchTemplate(R.astype(np.float32), inner.astype(np.float32), cv2.TM_CCOEFF_NORMED)
     _, mx, _, (x, y) = cv2.minMaxLoc(r)
@@ -317,10 +320,10 @@ def blob_ransac(Mk, per_sector=4, iters=4000, tol=0.05):
     return out
 
 
-def refine_dots(Mh, C, exp, iters=8, verbose=False):
+def refine_dots(Mh, C, exp, iters=12, verbose=False):
     """exp: 8 个点在当前规范坐标里的起始位置（顺序 k=0..7）。"""
     hw, sr = int(DOT_HW * K), int(DOT_SR * K)
-    res = 9.0
+    res, step = 9.0, 1.0
     for it in range(iters):
         Mk = warp(Mh, C)
         meas, w = [], []
@@ -333,11 +336,13 @@ def refine_dots(Mh, C, exp, iters=8, verbose=False):
         if ok.sum() < 5:
             return None, w, 9.0
         mc = ((meas - S / 2) / K).astype(np.float32)
-        Cn, inl = cv2.findHomography(mc[ok], U[ok].astype(np.float32), cv2.RANSAC, 0.012)
+        coarse = ADAPTIVE_THR and step > 0.01         # 还在大步收敛：放宽内点阈值、解完整单应
+        thr = 0.03 if coarse else 0.012
+        Cn, inl = cv2.findHomography(mc[ok], U[ok].astype(np.float32), cv2.RANSAC, thr)
         if Cn is None or inl.sum() < 5:
             return None, w, 9.0
         sel = np.where(ok)[0][inl.ravel() > 0]
-        if len(sel) >= FULL_H_MIN_DOTS:
+        if len(sel) >= FULL_H_MIN_DOTS or coarse:
             Cn, _ = cv2.findHomography(mc[sel], U[sel].astype(np.float32), 0)
         else:                                        # 点少且常集中在一侧：只更新仿射，透视沿用前面的估计
             Ma, _ = cv2.estimateAffine2D(mc[sel], U[sel].astype(np.float32), method=cv2.LMEDS)
@@ -474,7 +479,7 @@ def calibrate(M, verbose=False):
             best = (Cf, q, w, r, cons)
     if best is None:
         return None, dict(quality=-9.0, reason='判定点不够清楚')
-    Cj = joint_refine(M, Mh, best[0])
+    Cj = joint_refine(M, Mh, best[0]) if USE_JOINT else best[0]
     if dot_consistency(Mh, Cj) >= best[4] - 0.05:   # 联合精修不能把点弄糊
         best = (Cj,) + best[1:]
     return best[0], dict(quality=best[1], dot_scores=best[2], resid=best[3], consistency=best[4],
