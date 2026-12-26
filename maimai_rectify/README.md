@@ -1,0 +1,144 @@
+# maimai_rectify 原型（M1 验证版）
+
+把手持斜拍的舞萌DX录像还原成正视角。在 IMG_5980（iPhone 17 手持侧拍，147 秒）上验证过。
+
+## 流程
+
+1. 转恒定帧率：`ffmpeg -i in.mov -vf fps=30000/1001 -c:v libx264 -preset ultrafast -crf 14 -c:a copy cfr.mp4`
+2. 选一帧清楚的打歌画面，手动标出判定环上的 8 个小圆点（全分辨率像素坐标，从右上那个开始顺时针，看不见的写 `nan,nan`）
+3. 跟踪：`python track.py cfr.mp4 <参考帧号> "x1,y1;...;x8,y8" track.npz`
+4. 平滑并渲染：`python render.py cfr.mp4 track.npz out 720`，输出 `rectified.mp4`、`compare.mp4`、`quality.csv`
+5. 评估：`python evaluate.py out/rectified.mp4 <参考帧号> 5 out/eval.png`
+
+依赖：Python 3.11+、opencv-python（需要 SIFT，4.4 以上自带）、numpy、ffmpeg。
+
+## v8 新增
+
+- **找回更多丢失段**（relocalize.py）：机台外圈模板对不上时（选歌页灯光、屏幕内容和打歌时不同），依次尝试
+  “和刚接上的相邻帧直接比对”（同样的灯光和画面，最可靠）和“屏幕圆边校正”；实在接不上的帧显示完整原画面并淡入淡出，
+  纯屏幕版也一样，不再出现黑屏或“未锁定”。
+- **音乐对点**（audio_sync.py）：`python audio_sync.py align 视频 音乐文件 输出文件夹`
+  两边都算“鼓点强度曲线”做互相关，粗对齐后再精细到约 1 毫秒；输出 sync.json（偏移、可信度）、
+  对齐好的音乐 music_aligned.wav、以及换上干净音乐的视频（原声按 --mix 比例混入）。
+  自测：截取视频自身声音并加噪、改 EQ，三种情况误差都在 2.5 毫秒以内。
+- **谱面解析**（chart.py）：读 simai 格式 maidata.txt（BPM 变化、拍子细分、双押、hold、slide、break、EX、touch），
+  `python chart.py events maidata.txt 5 sync.json` 输出每个音符在视频里的时刻和轨道；
+  `python chart.py overlay 纯屏幕版.mp4 maidata.txt sync.json 输出.mp4` 在每个音符到达判定点的时刻高亮对应的点，肉眼检查对点。
+
+## v7 新增
+
+- **剪辑软件导出**：`python export_editors.py <clip_dir> <原片文件名> <输出文件夹> <view> lockS.npz [lockB.npz]`
+  生成 AE 脚本（逐帧边角定位，屏幕层+按键层+羽化圆形遮罩，在 AE 里用原片重建渲染）、
+  FCPXML（Final Cut / 达芬奇）、FCP7 XML（Premiere / 达芬奇）、markers.srt（剪映等）、segments.json（选歌/打歌/结算段落）。
+- **四边间距检查**（参考方案的判据）：`python gap_check.py <成品.mp4> cabinet [debug.jpg]`
+  在整段的中位图上拟合判定环和外圈（外框→按键底座）两个圆，报告左右、上下间距差。
+  注意：斜拍时屏幕凹在外框里，近侧能看到外框内壁，会天然造成左右不等，这是拍摄位置决定的，平面矫正改不了。
+- **YOLO 训练集导出**：`python export_yolo.py <输出> <步长> dir:lockS.npz:lockB.npz ...`
+  两类（内屏、外键）各 8 个关键点，YOLO pose 格式，自动标注、无需人工。
+- **全景相机支持**：`equirect.py prep / render / selftest`
+  prep：从 360 视频取固定朝向的虚拟镜头画面，现有流程跑在它上面；
+  render：每个输出像素回到球面取样，不再有“没拍到的区域”。selftest 用合成球面验证几何（PSNR 38～41 dB）。
+
+## v6 一键流程（推荐）
+
+前提：`sdr.mp4`（HDR 转 SDR、恒定帧率）和 `track2.npz`（track.py + rescue.py 的结果）已经有了，并且做过一轮 8 点锁定（lockC.npz）。
+
+```
+python relocalize.py sdr.mp4 lockC.npz reloc.npz                          # 用机台外圈找回准备页/结算页等丢失段
+python dotlock.py sdr.mp4 track2.npz lockS.npz --eval --init reloc.npz    # 屏幕层：8 点 + 8 键锁定
+python dotlock.py sdr.mp4 track2.npz lockB.npz --eval --init reloc.npz --buttons-only   # 按键层：只用 8 键
+python render3.py sdr.mp4 track2.npz out cabinet 720 lockS.npz lockB.npz  # 整机台取景，两层拼接
+```
+
+输出：`out/rectified.mp4`（成品）和 `out/compare.mp4`（左原画面、右成品，默认一起交付）。
+- relocalize：模板是整段视频合成的机台正面，只用屏幕外圈（半径 1.18～2.25：外框、按键、螺丝、外壳），屏幕内容不参与匹配；从相邻好帧往外逐帧接，起点先验证，锁错的边界帧会被找出来重做。
+- 实在锁不上的帧（镜头没对准机台）显示完整原画面，前后 8 帧淡入淡出，不再出现暗屏占位。
+- 取景档位：screen / buttons / cabinet / portrait，默认 cabinet（完整画面，聚焦机台）。
+
+## v3 用法
+
+1. HDR 转 SDR，同时转恒定帧率：
+   `ffmpeg -i in.mov -vf "fps=30000/1001,zscale=t=linear:npl=100,format=gbrpf32le,zscale=p=bt709,tonemap=tonemap=hable:desat=0,zscale=t=bt709:m=bt709:r=tv,format=yuv420p" -c:v libx264 -preset ultrafast -crf 14 -c:a copy sdr.mp4`
+2. 标一帧参考点 → `python track.py sdr.mp4 <帧号> "<8个点>" track.npz`
+3. 找回丢帧：`python rescue.py sdr.mp4 track.npz track_template.png track2.npz`
+4. 8 点锁定（主屏稳定性关键步骤，建议迭代 2～3 轮）：
+   `python dotlock.py sdr.mp4 track2.npz lockA.npz --eval`
+   `python dotlock.py sdr.mp4 track2.npz lockB.npz --eval --init lockA.npz`
+   `python dotlock.py sdr.mp4 track2.npz lockC.npz --eval --init lockB.npz`
+   渲染：`python render3.py sdr.mp4 track2.npz out <view> 720 lockC.npz`，view 可选 screen / buttons / cabinet / portrait
+   成品检查：`python verify_output.py out/rectified.mp4`（screen 档）
+5. 按键版两层锁定（推荐给观看用）：
+   按键层：`python dotlock.py sdr.mp4 track2.npz lockBtn.npz --eval --init lockC.npz --buttons-only`
+   渲染：`python render3.py sdr.mp4 track2.npz out buttons 720 lockC.npz lockBtn.npz`
+   屏幕层用 8 点锁定（lockC），按键层用 8 个按键锁定（lockBtn），两层在外框处（半径 1.10～1.20）平滑拼接。
+   成品检查：`python verify_buttons_view.py out/rectified.mp4`（同时测按键和点）
+   相机/视差工具：camera.py（焦距估计、位姿分解），poselock.py（物理位姿实验，未采用）
+5. 预览四档取景：`python preview_views.py sdr.mp4 track2.npz <帧号> views.jpg`
+
+render3 包含：不再出黑屏（插值、短时沿用、长时显示 NOT LOCKED 背景）、按皮肤自动选参考带做左右亮度和偏色校正（弱通道保护）、远侧锐化、未拍到区域用背景补全或渐隐。
+
+## 原理
+
+- 规范坐标：屏幕圆心为原点，判定环半径为 1，8 个圆点在 22.5° + 45°·k（从正上方顺时针）。
+- 参考帧按手动标点还原成正视角，取判定环到外圈边框的环形区域作为模板。
+- 每帧先用上一帧的单应把画面拉成正视角，再在环形区域里用 SIFT 和模板匹配，RANSAC 求修正量。每帧都对齐同一个模板，所以误差不会累积。
+- 每帧走两轮迭代；匹配内点少于 12 个或残差大于 2.5 px 时判为丢失，下一帧继续从最近的好位姿预测。
+- 渲染：匹配点少（少于 25 个）且和前后帧差距超过 8 个输出像素的帧当作锁错剔除；20 帧以内的空缺做线性插值；再按匹配点数量加权做高斯平滑；最后一次性重映射到 720×720（Lanczos）。
+
+## IMG_5980 结果
+
+- 4396 帧：跟踪成功 3878 帧，插值 209 帧，未锁定 309 帧（主要是开头约 5 秒镜头移动，以及结尾转去拍上方屏幕）
+- 还原后判定环相对参考帧的偏移（输出 720）：中位数 0.58 px，90% 的帧不超过 1.1 px，99% 的帧不超过 3.9 px，最大 11.4 px
+- 速度：2 核 CPU，跟踪约 9 分钟，渲染约 5 分钟
+
+## 已知限制 / 下一步
+
+- 起始仍要手动标一帧 8 个点 → M2 用判定环检测（圆环 + 小圆点）自动初始化
+- 只在打歌界面有判定环；菜单和结算界面要靠按键和外框
+- 手臂挡住大半个环时匹配点少，偶尔锁错；可以加 KLT 帧间跟踪作为第二信号
+- 素材是 HDR（HLG），没做色调映射，所以画面偏灰
+- 还没做镜头畸变校正（iPhone 主摄畸变小，影响不大；运动相机必须做）
+
+## v9 键环同心校正（斜拍"左大右小"）
+
+斜拍时按键层锁定会带着模板建立时的视差偏移：键环整体相对屏幕偏一截，一侧按键离屏幕远、显得大，另一侧贴着屏幕、显得小。
+
+```
+python ringshift.py measure out_cab/rectified.mp4 [polar.jpg]   # 量：键环中心相对屏幕中心偏多少（环半径单位）
+python ringshift.py fix out_cab/rectified.mp4 lockB.npz lockBr.npz  # 改按键层锁定（平移，平面一致）
+python render3.py sdr.mp4 track2.npz out_cab2 cabinet 720 lockS.npz lockBr.npz
+```
+
+做法：中位图上每个键 ±12° 的径向亮度剖面（墙、键面、灯头、外圈光）与 8 键中位剖面做径向平移配准，得每键偏移 δk；
+圆心偏 d 的环满足 δ(u)=d·u+常数，加权最小二乘（剔除相关 <0.4 的被遮挡键）求 d。比亮斑质心稳（亮斑会被点亮的键和反光带偏）。
+radialfix.py 是不平移、只在键环内做径向挤压的化妆式修正，仅作备选。
+限制：真正的 3D 侧壁（斜拍时一侧能看到碗形内壁和按键侧面）不是平面变换能去掉的。
+
+### v9.1 屏幕边缘不再重影（按键层内缘钉到屏幕边）
+两层渲染时按键层和屏幕层的平面不同，屏幕边缘（顶部信息条、花边）会在按键层里再出现一次，出现双层。
+现在默认（LAYER_ANCHOR=1）每帧算出"屏幕边缘在按键层里的位置"曲线 ρ(θ)，把按键层沿径向重新排布：
+屏幕边 → 正好接在 r=1.125，r≥2.0 的外圈机台不动，中间线性拉伸/压缩。拼缝改为 1.125–1.17，从屏幕边开始。
+因此屏幕内容只出现一次，也不会留缝。LAYER_ANCHOR=0 可回到旧行为。
+
+### v9.2 屏幕边沿对称裁切（斜拍"一边缺一边多"）
+斜拍时屏幕外的黑色边沿：近侧挡住一条屏幕，远侧露出黑色内壁。在矫正后的极坐标里，这道边沿是一条正弦曲线 r_lip(θ)=a+b·sinθ−c·cosθ。
+```
+python edgecrop.py measure out_cab/rectified.mp4 edgefix.npz [polar.jpg]   # 量边沿曲线和裁切半径
+EDGE_FIX=edgefix.npz python render3.py ... cabinet ...      # 机台版
+EDGE_FIX=edgefix.npz python render3.py ... screen_only ...  # 纯屏幕版
+```
+- 测量：优先找远侧"从屏幕边开始的暗带"（内壁）外缘；暗带不够暗时，改用屏幕边外 1.135–1.24 的暗→亮台阶。
+- 拟合：RANSAC 正弦，要求偏心 ≥0.03，且远侧要越过屏幕边。达不到就视为正面拍，不裁。
+- 合成（每段固定）：r<r_c 用屏幕（r_c = 边沿最小半径 − 0.012）；外面的按键层沿径向重排，让边沿（或屏幕边）直接从 r_c 开始，远侧内壁消失；r≥1.75 不动。默认不画黑框，因为用户反馈黑框会压住画面和手臂；需要时用 EDGE_RING_W=0.035 打开。
+- 纯屏幕版：圆盘半径改为 r_c。
+- 手臂跨过屏幕边时，两层之间仍可能有几像素的错位（两层平面不同）。
+
+## v10 防抖模式（保留原视角，只去抖）stabilize.py
+不做正面回正：用屏幕锁定（8 个判定点 + 屏幕边，每帧 Hcan）得到相机相对屏幕的运动，
+画面四角在屏幕平面上的轨迹做高斯平滑（默认 0.6s，保留慢的移动和转向），再把每帧映射到平滑轨迹上，最后自动放大一点（97 分位，上限 1.25）盖住移动的边。
+校正量只有几个百分点，所以回正视角时那些 3D 问题（侧壁、按键层错位、边沿遮挡）基本看不出来。
+没锁定的段落用原画，进出各 12 帧渐变。--mode tripod 是三脚架模式，屏幕钉死不动，需要的放大更多。
+纯 OpenCV/numpy，CPU 实时级，不需要模型。YOLO 检测模型可以替代锁定作为 Hcan 的来源，GPU 只用来加速。
+```
+python stabilize.py sdr.mp4 lockS.npz out_stab [--mode smooth|tripod] [--sigma 0.6] [--zoom auto]
+```

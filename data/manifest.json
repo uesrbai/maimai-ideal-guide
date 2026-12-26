@@ -1,0 +1,6 @@
+{
+  "IMG_5980": {"screen_lock": "lockS3.npz", "button_lock": "lockB3r2.npz", "track": "track2.npz", "edgefix": "edgefix.npz", "ref_idx": 2847, "frames": 4396},
+  "IMG_4861": {"screen_lock": "lockS.npz", "button_lock": "lockB.npz", "track": "track2.npz", "edgefix": "edgefix.npz", "ref_idx": 3896, "frames": 5516},
+  "IMG_5044": {"screen_lock": "lockS.npz", "button_lock": "lockBr.npz", "track": "track2.npz", "edgefix": "edgefix.npz", "ref_idx": 2098, "frames": 5283},
+  "note": "1080x1920 portrait, 30000/1001 fps, HLG HDR source converted to sdr.mp4 (see docs/dev_log_README.md v3 step 1). track2.npz H0 = reference-frame homography (replaces the manual 8 points)."
+}
