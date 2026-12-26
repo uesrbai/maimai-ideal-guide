@@ -11,6 +11,9 @@ The 8 ring dots sit at angles 22.5 + 45k degrees clockwise from the top.
 usage: python track.py video.mp4 ref_frame "x1,y1;x2,y2;..." out.npz
   ref points: full-res pixel positions of the 8 ring dots, clockwise starting
   at the top-right one; use "nan,nan" for a dot that is not visible.
+       python track.py video.mp4 auto out.npz
+  自动模式：autoinit.py 抽帧找机台、挑参考帧（不用手标）。之后请跑
+  calibrate.py 消掉粗定位留下的固定偏差。
 """
 import sys, time
 import cv2
@@ -108,8 +111,20 @@ def sane(H_new, H_old):
 
 
 def main():
-    video, ref_idx, ref_str, out = sys.argv[1], int(sys.argv[2]), sys.argv[3], sys.argv[4]
-    ref_pts = np.float32([[float(v) for v in p.split(',')] for p in ref_str.split(';')])
+    if sys.argv[2] == 'auto':
+        import os
+        sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+        import autoinit
+        video, out = sys.argv[1], sys.argv[3]
+        r = autoinit.auto_reference(video)
+        if r is None:
+            sys.exit('autoinit: 整段都没找到机台，请手动标点')
+        ref_idx, ref_pts, info = r
+        ref_pts = np.float32(ref_pts)
+        print(f'autoinit: 参考帧 {ref_idx}，{info["support"]}/{info["sampled"]} 个抽样帧支持', flush=True)
+    else:
+        video, ref_idx, ref_str, out = sys.argv[1], int(sys.argv[2]), sys.argv[3], sys.argv[4]
+        ref_pts = np.float32([[float(v) for v in p.split(',')] for p in ref_str.split(';')])
     cap = cv2.VideoCapture(video)
     n = int(cap.get(cv2.CAP_PROP_FRAME_COUNT))
     fps = cap.get(cv2.CAP_PROP_FPS)

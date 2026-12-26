@@ -119,10 +119,9 @@ python stabilize.py sdr.mp4 lockS3.npz out_stab
    - `maimai-rectify run input.mov --out dir --modes stab,cabinet,screen [--compare]`：自动做 HDR→SDR/CFR、跟踪、锁定、ringshift、edgecrop，然后出片。
    - 中间结果缓存成 npz，可断点续跑。
    - 验收：三段素材各一条命令跑完，成品与 `data/` 里的版本指标一致或更好。
-2. **去掉手动标点（自动初始化）**
-   - 现在 `track.py` 要人工标参考帧的 8 个判定点。
-   - 做法：判定环检测（亮色圆环 + 8 个小圆点，霍夫圆或椭圆拟合 + 角度均匀约束），找出最清楚的一帧做参考；编号方向靠机台外框（上方有副屏）确定。
-   - YOLO 模型训练好后作为备选初始化器。
+2. **去掉手动标点（自动初始化）** —— 2026-12-26 已完成算法和离线验证，见 §8；还差在三段原片上跑一遍验收
+   - ~~现在 `track.py` 要人工标参考帧的 8 个判定点。~~ `track.py video auto track.npz` + `calibrate.py`
+   - YOLO 模型训练好后作为备选初始化器（未做）。
    - 验收：三段素材都不需要人工输入。
 3. **独立的稳定性指标 + 回归测试**
    - 在成品上用 KLT 跟踪机台外壳上的静态特征（避开屏幕内容和手），算高频残差。
@@ -185,3 +184,49 @@ python stabilize.py sdr.mp4 lockS3.npz out_stab
 - 长视频一律流式读写，不要整段读进内存。
 - 新功能默认带对比视频输出。
 - 有疑问的取舍（比如裁多少、要不要牺牲画面完整）先出对比给用户看，不要自己定死。
+
+---
+
+## 8. 进展记录
+
+### 2026-12-26：P0-2 自动初始化（不再手动标点）
+
+本轮没有原片视频，只有 YOLO 训练集（939 帧，带锁定结果生成的 8 点标注），所以先做了能离线定量验收的 P0-2。
+
+**新增文件**
+- `maimai_rectify/autoinit.py`：单帧粗定位 + 整段挑参考帧。`track.py video auto out.npz` 直接调用。
+- `maimai_rectify/calibrate.py`：跟踪后在规范视图中位图上精确找 8 个判定点，修正整段规范坐标。
+- `maimai_rectify/assets/`：`radial_profile.npy`（径向亮度剖面，粗定位验证用）、`cabinet_template.png`（机台正面中位图，目前只作参考）。由 `tools/build_assets.py` 从训练集生成。
+- `tools/`：`eval_autoinit.py`（留一法评估）、`make_fake_video.py` + `compare_track.py`（用训练集帧拼伪视频做端到端测试）、`test_autoinit.sh`（回归测试，一条命令跑完）、`yolo_labels.py`。
+
+**新流程（替代手动标点）**
+```bash
+python track.py sdr.mp4 auto track.npz                    # 自动挑参考帧 + 粗定位，然后照常跟踪
+python calibrate.py sdr.mp4 track.npz track_cal.npz --debug cal.jpg   # 精校准，写出 track_cal.npz 和 track_cal_template.png
+python rescue.py sdr.mp4 track_cal.npz track_cal_template.png track2.npz
+# 之后 relocalize / dotlock / ringshift / render3 / stabilize 不变
+```
+
+**算法**（全部传统 CV，CPU）
+1. 粗定位（autoinit）：广义霍夫变换找椭圆（判定环内缘向外变亮 + 显示区边缘向外变暗两条同心圆，按梯度方向投票）→ 径向亮度剖面与标准剖面做对数尺度互相关，验证并定尺度 → 整段抽 30 帧，挑被最多相邻抽样帧支持的一帧。粗定位只给对称仿射（无滚转、无透视），只需要“大致正对”。
+2. 跟踪：原 track.py 不变（以参考帧自身为模板），粗定位的误差会作为同一个固定偏差带到每一帧。
+3. 精校准（calibrate）：80 帧规范视图取 50/75 分位图（去掉手和特效）→ 三路假设生成 8 个点的起始位置：①透视网格 + 判定环椭圆拟合 + 45° 扇区折叠（各皮肤的点长相不同，折叠不需要知道点长什么样）；②沿环逐点找峰；③环带亮斑候选 + 按扇区编号的 RANSAC 单应（透视大时靠它）→ 逐点点对称中心 + RANSAC 单应迭代 → 用“8 个点旋转对齐后长得一样”的一致性挡住误锁。
+
+**离线验收**（`tools/test_autoinit.sh`，留一法：测试哪段，剖面资产就只用另外两段）
+
+| 素材 | 单帧粗定位可收敛比例 | 挑中参考帧的粗定位误差 | 校准前 8 点误差 | 校准后 8 点误差（中位 / p90，1080 宽） |
+|---|---|---|---|---|
+| IMG_5980（蓝色皮肤） | 41% | 滚转 +10.4°，中心偏 0.13 | 97 px | 2.2 / 2.5 px |
+| IMG_4861（橙色皮肤，手臂常挡 3、4 号点） | 68% | 滚转 −4.7°，中心偏 0.20 | 101 px | 见 regression 输出 |
+| IMG_5044（橙色皮肤） | 65% | 滚转 −10.9°，中心偏 0.17 | 155 px | 1.4 / 1.4 px |
+| 5044 伪视频端到端（track auto → calibrate） | — | — | 151 px | 1.5 / 2.1 px |
+
+“误差”是相对原来手动标点 + dotlock 锁定结果（即训练集标注）的偏差；标注本身也有 1～3 px 的不确定。
+单帧粗定位只要整段里有一帧挑对即可；共识选择在三段上都挑中了可收敛的帧。
+
+**已知限制 / 下一步**
+- 还没在原片上跑（需要用户提供 `.mov`）：要验证真实 30fps 连续帧下 track auto 的跟踪率、calibrate 后 dotlock/render3 的指标是否不差于 `data/` 里的版本。
+- 45° 整数倍的滚转靠“手机大致竖拍”的先验（粗定位滚转误差要在 ±22.5° 内）。横拍或大角度歪拍需要加绝对朝向判断（屏幕顶部 HUD 条、机台副屏）。
+- 校准用的是打歌段（有判定环和 8 个点）。整段几乎没有打歌画面时会报“判定点不够清楚”并保持粗定位结果。
+- 单帧粗定位约 1.2 s/帧（霍夫 1000 组形状），整段抽 30 帧约 40 s，可接受；需要时可用 numba 或减少形状组。
+- 运动相机鱼眼素材需先去畸变（P1-7），椭圆假设才成立。

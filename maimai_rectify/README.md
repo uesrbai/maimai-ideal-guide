@@ -12,6 +12,18 @@
 
 依赖：Python 3.11+、opencv-python（需要 SIFT，4.4 以上自带）、numpy、ffmpeg。
 
+## v11 自动初始化（不再手动标点）autoinit.py + calibrate.py
+
+```
+python track.py sdr.mp4 auto track.npz                                  # 自动挑参考帧、粗定位，然后照常跟踪
+python calibrate.py sdr.mp4 track.npz track_cal.npz --debug cal.jpg     # 中位图上精确找 8 个判定点，修正整段规范坐标
+python rescue.py sdr.mp4 track_cal.npz track_cal_template.png track2.npz
+```
+- 粗定位（autoinit.py）：霍夫投票找屏幕椭圆 → 径向亮度剖面验证并定尺度 → 整段抽帧取共识挑参考帧。只需大致正对。
+- 精校准（calibrate.py）：跟踪后取 80 帧规范视图的 50/75 分位图，45° 折叠 / 沿环找峰 / 亮斑 RANSAC 三路生成假设，
+  逐点点对称中心 + RANSAC 单应迭代，8 点一致性防误锁。手动标点的结果也可以跑一遍（`--lock` 模式只量不改跟踪）。
+- 离线验收和限制见 docs/HANDOFF.md §8；回归测试：`tools/test_autoinit.sh <YOLO训练集目录>`。
+
 ## v8 新增
 
 - **找回更多丢失段**（relocalize.py）：机台外圈模板对不上时（选歌页灯光、屏幕内容和打歌时不同），依次尝试
