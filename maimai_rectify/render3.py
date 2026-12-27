@@ -14,6 +14,10 @@ in this frame (outside the picture, beyond the plane's horizon, or sampled too
 sparsely) is filled from a background plate built from the whole video, and
 what was never seen at all fades into a blurred extension.
 writes rectified.mp4, compare.mp4, quality.csv, plate.png
+
+按高度取样（relief.py）：button_lock 带 'parallax' 字段（jointlock.py fuse / dotlock --joint 的输出）
+或设 RELIEF=1 时启用：屏幕 / 黑边 / 按键面按各自高度一次 remap，取代两层拼接 + 径向重排 + EDGE_FIX；
+黑边自动标定（抽帧的单平面中位图上量），逐帧几何对称裁切。RELIEF=0 强制用旧的两层渲染。
 """
 import os, sys, subprocess
 import cv2
@@ -205,6 +209,20 @@ def main():
         print('two layers: buttons from', btn_path, flush=True)
     A, W, Hh = view_matrix(VIEWS[view], W)
     A_ana, _, _ = view_matrix(VIEWS['screen'], 720)          # analysis space
+    RELIEF = None
+    if Hcan_b is not None and os.environ.get('RELIEF', 'auto') != '0':
+        Lb = np.load(btn_path)
+        if 'parallax' in Lb.files or os.environ.get('RELIEF') == '1':
+            import jointlock as jl
+            import relief as rl
+            Gs_all = [np.linalg.inv(h) for h in Hcan]
+            okp = np.array([np.isfinite(h).all() for h in Hcan]) & (np.asarray(status) == 0)
+            if 'parallax' in Lb.files:
+                PAR = np.array(Lb['parallax'], float)
+            else:
+                PAR = jl.estimate_parallax(np.array(Gs_all), np.array([np.linalg.inv(h) for h in Hcan_b]), okp)[0]
+            RELIEF = dict(jl=jl, rl=rl, Gs=Gs_all, w=PAR, ok=okp)
+            print('relief rendering: screen / lip / key panel by height (no seam, no EDGE_FIX)', flush=True)
     SA = 720
     print(f'view {view}: {W}x{Hh}; tracked {np.sum(status==0)} (rescued {np.sum(rescued & (status==0))}) '
           f'interpolated {np.sum(status==1)} held {np.sum((status==2)&(far<=HOLD_MAX))} '
@@ -250,6 +268,16 @@ def main():
 
     def warp_layers(fr, i, flags=cv2.INTER_LINEAR, need_mask=True):
         """Screen layer inside the display, button layer outside, blended across the bezel."""
+        if RELIEF is not None and 'R' in RELIEF:
+            G = np.linalg.inv(Hcan[i])
+            mx, my = RELIEF['R'].maps(G, RELIEF['w'][i], RELIEF['rc'][i])
+            out = cv2.remap(fr, mx, my, flags, borderMode=cv2.BORDER_CONSTANT).astype(np.float32)
+            if not need_mask:
+                return out, None, None
+            hh, ww = src_shape
+            inside = ((mx >= 0) & (mx < ww) & (my >= 0) & (my < hh)).astype(np.float32)
+            _, ds = seen_mask(A @ Hcan[i], src_shape, W, Hh)
+            return out, inside, ds
         Hs = A @ Hcan[i]
         rs = cv2.warpPerspective(fr, Hs, (W, Hh), flags=flags).astype(np.float32)
         ms, ds = seen_mask(Hs, src_shape, W, Hh) if need_mask else (None, None)
@@ -272,14 +300,30 @@ def main():
     cap = cv2.VideoCapture(video)
     src_shape = (int(cap.get(cv2.CAP_PROP_FRAME_HEIGHT)), int(cap.get(cv2.CAP_PROP_FRAME_WIDTH)))
     pick = set(np.where(status == 0)[0][::max(1, np.sum(status == 0) // 40)])
-    lum = []
+    lum, cal_fr, cal_i = [], [], []
     for i in range(n):
         okf, fr = cap.read()
         if not okf:
             break
         if i in pick:
             lum.append(cv2.cvtColor(cv2.warpPerspective(fr, A_ana @ Hcan[i], (SA, SA)), cv2.COLOR_BGR2GRAY))
+            if RELIEF is not None:
+                cal_fr.append(fr); cal_i.append(i)
     lum = np.median(np.array(lum), 0)
+    if RELIEF is not None:
+        rl_ = RELIEF['rl']
+        prof, info = rl_.calibrate(cal_fr, [RELIEF['Gs'][i] for i in cal_i], [RELIEF['w'][i] for i in cal_i],
+                                   RELIEF['Gs'], RELIEF['w'], RELIEF['ok'])
+        del cal_fr
+        RELIEF['R'] = rl_.Relief(VIEWS[view], W, prof)
+        RELIEF['rc'] = rl_.crop_radii(RELIEF['Gs'], RELIEF['w'], prof, RELIEF['ok'], fps)
+        okr = RELIEF['ok']
+        print(f"relief: lip R_L {prof.r_lip:.3f} h {prof.h_lip:.2f} offset {np.round(prof.offset, 3)} "
+              f"safety {prof.safety:.3f} ({info.get('note', 'fit resid %.4f' % info.get('resid', 0))}); "
+              f"crop radius median {np.median(RELIEF['rc'][okr]) if okr.any() else 1.125:.3f}", flush=True)
+        with open(os.path.join(out_dir, 'relief.txt'), 'w') as f:
+            f.write(f"r_lip {prof.r_lip:.4f}\nh_lip {prof.h_lip:.4f}\noffset {prof.offset[0]:.4f} {prof.offset[1]:.4f}\n"
+                    f"safety {prof.safety:.4f}\ninfo {info}\n")
     best, BAND = -1e9, None
     for a in np.arange(0.88, 1.15, 0.005):
         m = (ra > a) & (ra < a + BAND_WIDTH)
@@ -424,7 +468,7 @@ def main():
         dist_nl = np.min(np.abs(np.arange(n)[:, None] - nl[None, :]), axis=1)
     dim = (plate * 0.55).astype(np.float32)
     EF = None
-    if os.environ.get('EDGE_FIX'):
+    if os.environ.get('EDGE_FIX') and RELIEF is None:
         # symmetric crop of the screen edge for oblique shots (see edgecrop.py)
         from edgecrop import EdgeFix
         EF = EdgeFix(dict(np.load(os.environ['EDGE_FIX'])), view, W, Hh)
@@ -447,7 +491,8 @@ def main():
             rect = rect + amt * (rect - cv2.GaussianBlur(rect, (0, 0), 1.6))
             if view == 'screen_only':
                 # only what the camera saw inside the display; outside the disc stays black
-                rect = rect * disc * np.clip(m, 0, 1)[..., None]
+                dsk = disc if RELIEF is None else RELIEF['R'].screen_mask(RELIEF['rc'][i])[..., None]
+                rect = rect * dsk * np.clip(m, 0, 1)[..., None]
                 if EF is not None:
                     rect = EF(rect)
                 if dist_nl[i] <= FADE:                  # soft transition to/from the whole original frame

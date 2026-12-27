@@ -12,6 +12,16 @@
 
 依赖：Python 3.11+、opencv-python（需要 SIFT，4.4 以上自带）、numpy、ffmpeg。
 
+## v14 按高度取样的回正渲染 relief.py
+
+屏幕 / 黑边 / 按键面按各自高度一次 remap（`G_s·p + h(r)·w`），取代两层拼接 + 径向重排 + EDGE_FIX：
+无拼缝无重影，远侧内壁自然消失，近侧遮挡按几何逐帧对称裁切。黑边在单平面中位图上自动标定。
+```
+python render3.py sdr.mp4 track2.npz out cabinet 720 lockJ.npz lockJB.npz      # lockJB 带 parallax 字段时自动启用
+RELIEF=0 python render3.py ...                                                 # 回到旧两层
+python ../tools/compare_render.py <YOLO训练集目录> IMG_5980 cmp.jpg             # 同帧对比：单平面 / 旧两层 / 新
+```
+
 ## v13 内外圈联合锁定 jointlock.py
 
 按键（凸出）和黑色边沿（也凸出）都是“屏幕单应 + 高度 × 视差”：`G_h = G_s + h·v·e3ᵀ`，视差只随相机姿态慢变。
