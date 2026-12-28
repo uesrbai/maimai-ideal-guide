@@ -1,5 +1,9 @@
 # maimai-ideal-guide
 
+**中文** | [English](README.en.md)
+
+**项目首页** · [模块说明](maimai_rectify/README.md) · [交接文档](docs/HANDOFF.md) · [开发记录](docs/dev_log_README.md) · [Agent 说明](AGENTS.md)
+
 舞萌DX（maimai DX）打歌录像的**防抖**与**正视角还原**工具。手机斜着拍、手抖、站位不一的录像，输出保留原视角只去抖的版本，或转成正对机台、8 个判定点和 8 个按键都钉在固定位置的版本。
 
 - **传统 CV 算法，CPU 就能跑**：OpenCV + NumPy + SciPy，不依赖任何学习型模型。YOLO 等检测器只是可选插件，有 GPU 时用来加速。
@@ -43,7 +47,7 @@
 ffmpeg -i in.mov -vf "fps=30000/1001,zscale=t=linear:npl=100,format=gbrpf32le,zscale=p=bt709,tonemap=tonemap=hable:desat=0,zscale=t=bt709:m=bt709:r=tv,format=yuv420p" -c:v libx264 -preset ultrafast -crf 14 -c:a copy sdr.mp4
 ```
 
-以下命令都在 `maimai_rectify/` 目录里运行：
+以下命令都在 `maimai_rectify/` 目录里运行（每一步的作用见[模块说明](maimai_rectify/README.md)）：
 
 ```bash
 python track.py sdr.mp4 auto track.npz                                   # 自动找机台、挑参考帧、跟踪
@@ -73,6 +77,17 @@ tools/test_autoinit.sh <YOLO训练集目录>                                    
 python tools/compare_render.py <YOLO训练集目录> IMG_5980 cmp.jpg            # 回正渲染同帧对比
 ```
 
+## 文档
+
+| 文档 | 内容 |
+|---|---|
+| [模块说明](maimai_rectify/README.md) | 每个脚本做什么、主流水线顺序、数据文件字段 |
+| [交接文档](docs/HANDOFF.md) | 当前状态、红线、剩余任务和验收标准（权威）；§8 是各轮进展和验收数字 |
+| [开发记录](docs/dev_log_README.md) | 原型逐版（v3～v14）的命令和做法 |
+| [最初方案](docs/original_design.md) | 12 月初的整体方案（模块拆分、里程碑），方向以交接文档为准 |
+| [对比图](docs/images/) | 关键问题的前后对比截图 |
+| [Agent 说明](AGENTS.md) | 给 LLM / Agent 的工作规则：理解和操作都要先经用户同意 |
+
 ## 目录
 
 ```
@@ -91,7 +106,7 @@ docs/             HANDOFF.md（当前状态和验收数字，权威）、开发�
 
 ## 当前状态
 
-已完成并在离线数据上验证过（训练集帧、伪视频、仿真）。详细数字见 `docs/HANDOFF.md` §8。
+已完成并在离线数据上验证过（训练集帧、伪视频、仿真）。详细数字见[交接文档 §8](docs/HANDOFF.md#8-进展记录)。
 
 | 模块 | 结果 |
 |---|---|
@@ -104,7 +119,7 @@ docs/             HANDOFF.md（当前状态和验收数字，权威）、开发�
 
 ## 约定
 
-- 回复和文档用中文。
+- 主文档用中文；README 和模块说明另有英文版，两种语言的章节一一对应，改一份时同步另一份。
 - 长视频一律流式处理，不整段读进内存。
 - 交付文件名只用字母、数字、空格和 `._-`。
 - 不能出现黑屏或“未锁定”占位，不能有屏幕重影，不加压画面的黑框。

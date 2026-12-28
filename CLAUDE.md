@@ -1,18 +1,7 @@
 # CLAUDE.md
 
-舞萌DX（maimai DX）打歌录像的防抖与正视角还原工具。原型在 `maimai_rectify/`，要在此基础上完成剩余开发。
+舞萌DX（maimai DX）打歌录像的防抖与正视角还原工具。
 
-开始前先读：
-1. `docs/HANDOFF.md`：当前状态、红线、剩余任务和验收标准（权威）
-2. `docs/dev_log_README.md`：原型逐版的命令和做法
-3. `docs/original_design.md`：最初的整体方案（模块拆分、里程碑），方向以 HANDOFF 为准
-4. `docs/images/`：关键问题的前后对比截图
+**工作规则见 [AGENTS.md](AGENTS.md)，开工前必读。** 最重要的一条：理解和操作都要先得到用户同意，才能继续——先复述理解，再给计划，用户明确同意后才执行；改文件、跑耗时任务、提交推送等每次都要单独确认。
 
-约定：
-- 回复和文档用中文。
-- 核心流水线必须是传统 CV 算法，CPU 可跑；学习型模型（YOLO 等）是可选插件，有 GPU 只用来加速。
-- 每次出片默认带对比视频（左原片、右成品）。
-- 不能出现黑屏或“未锁定”占位，不能有屏幕重影，不要加压画面的黑框。
-- 长视频流式处理，不要整段读进内存。
-- 交付文件名只用字母、数字、空格和 `._-`。
-- `data/` 里是三段素材的最终锁定结果（不含视频）。原片由用户另外提供，放到 `data/<素材名>/` 下，再按 HANDOFF §3 的命令转成 `sdr.mp4`。
+阅读顺序：[AGENTS.md](AGENTS.md) → [docs/HANDOFF.md](docs/HANDOFF.md)（权威）→ [maimai_rectify/README.md](maimai_rectify/README.md) → [docs/dev_log_README.md](docs/dev_log_README.md)。

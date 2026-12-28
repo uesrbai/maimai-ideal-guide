@@ -1,6 +1,10 @@
 # 舞萌DX录像处理：交接文档（给 Claude Code）
 
-更新：2026-12-26。这份文档是**当前状态的权威说明**。`docs/original_design.md` 是 12 月初的最初方案，里面的模块拆分和里程碑仍可参考，但方向和细节以本文为准。`docs/dev_log_README.md` 是原型逐版的开发记录（v3～v10）。
+[项目首页](../README.md) · [模块说明](../maimai_rectify/README.md) · **交接文档** · [开发记录](dev_log_README.md) · [Agent 说明](../AGENTS.md)
+
+> 本文只有中文。English: see [README.en.md](../README.en.md).
+
+更新：2026-12-26。这份文档是**当前状态的权威说明**。`docs/original_design.md` 是 12 月初的最初方案，里面的模块拆分和里程碑仍可参考，但方向和细节以本文为准。`docs/dev_log_README.md` 是原型逐版的开发记录（v3～v14）。
 
 ---
 

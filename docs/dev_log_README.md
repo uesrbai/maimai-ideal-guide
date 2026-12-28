@@ -1,4 +1,10 @@
-# maimai_rectify 原型（M1 验证版）
+# 开发记录（v3～v14）
+
+[项目首页](../README.md) · [模块说明](../maimai_rectify/README.md) · [交接文档](HANDOFF.md) · **开发记录** · [Agent 说明](../AGENTS.md)
+
+> 本文只有中文。English: see [README.en.md](../README.en.md) and [module overview](../maimai_rectify/README.en.md).
+
+逐版记录原型的命令和做法：开头是最早的基本流程，之后大致按从新到旧排列。当前状态和验收数字以 [交接文档](HANDOFF.md) 为准。
 
 把手持斜拍的舞萌DX录像还原成正视角。在 IMG_5980（iPhone 17 手持侧拍，147 秒）上验证过。
 
@@ -11,6 +17,50 @@
 5. 评估：`python evaluate.py out/rectified.mp4 <参考帧号> 5 out/eval.png`
 
 依赖：Python 3.11+、opencv-python（需要 SIFT，4.4 以上自带）、numpy、ffmpeg。
+
+## v14 按高度取样的回正渲染 relief.py
+
+屏幕 / 黑边 / 按键面按各自高度一次 remap（`G_s·p + h(r)·w`），取代两层拼接 + 径向重排 + EDGE_FIX：
+无拼缝无重影，远侧内壁自然消失，近侧遮挡按几何逐帧对称裁切。黑边在单平面中位图上自动标定。
+```
+python render3.py sdr.mp4 track2.npz out cabinet 720 lockJ.npz lockJB.npz      # lockJB 带 parallax 字段时自动启用
+RELIEF=0 python render3.py ...                                                 # 回到旧两层
+python ../tools/compare_render.py <YOLO训练集目录> IMG_5980 cmp.jpg             # 同帧对比：单平面 / 旧两层 / 新
+```
+
+## v13 内外圈联合锁定 jointlock.py
+
+按键（凸出）和黑色边沿（也凸出）都是“屏幕单应 + 高度 × 视差”：`G_h = G_s + h·v·e3ᵀ`，视差只随相机姿态慢变。
+所以每帧屏幕位姿由 8 个判定点 + 8 个按键共同决定，按键层严格等于屏幕层 + 平滑视差（不需要相机内参）。
+```
+python jointlock.py analyze lockS.npz lockB.npz
+python jointlock.py fuse lockS.npz lockB.npz lockSf.npz lockBf.npz
+python dotlock.py sdr.mp4 track2.npz lockJ.npz --eval --init lockSf.npz --joint lockBf.npz --joint-buttons lockJB.npz
+```
+仿真（判定点被手挡时）屏幕误差 p95 10.1 → 2.9 px；两层相对抖动消失。详见 docs/HANDOFF.md §8。
+
+## v12 独立稳定性指标 shake_metric.py
+
+```
+python shake_metric.py out_stab/compare.mp4 --half left       # 原片
+python shake_metric.py out_stab/compare.mp4 --half right      # 成品
+python shake_metric.py out_cab/rectified.mp4 --stationary --exclude 0.5,0.5,0.25   # 回正版：另报慢漂，排除屏幕
+python ../tools/stability_regress.py <YOLO训练集目录>          # 回归（合成用例 + 已有的原片成品）
+```
+只看画面、不用锁定：KLT 跟踪 + RANSAC 主运动剔除音符/手，长轨迹减自身平滑取共模 = 高频抖动（px，1080 宽）。
+stabilize.py 出片后自动跑一遍写进 stab_report.txt。合成数据上与真值误差 ≤6%，噪声底 0.09 px（见 docs/HANDOFF.md §8）。
+
+## v11 自动初始化（不再手动标点）autoinit.py + calibrate.py
+
+```
+python track.py sdr.mp4 auto track.npz                                  # 自动挑参考帧、粗定位，然后照常跟踪
+python calibrate.py sdr.mp4 track.npz track_cal.npz --debug cal.jpg     # 中位图上精确找 8 个判定点，修正整段规范坐标
+python rescue.py sdr.mp4 track_cal.npz track_cal_template.png track2.npz
+```
+- 粗定位（autoinit.py）：霍夫投票找屏幕椭圆 → 径向亮度剖面验证并定尺度 → 整段抽帧取共识挑参考帧。只需大致正对。
+- 精校准（calibrate.py）：跟踪后取 80 帧规范视图的 50/75 分位图，45° 折叠 / 沿环找峰 / 亮斑 RANSAC 三路生成假设，
+  逐点点对称中心 + RANSAC 单应迭代，8 点一致性防误锁。手动标点的结果也可以跑一遍（`--lock` 模式只量不改跟踪）。
+- 离线验收和限制见 docs/HANDOFF.md §8；回归测试：`tools/test_autoinit.sh <YOLO训练集目录>`。
 
 ## v8 新增
 
