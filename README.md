@@ -1,0 +1,110 @@
+# maimai-ideal-guide
+
+舞萌DX（maimai DX）打歌录像的**防抖**与**正视角还原**工具。手机斜着拍、手抖、站位不一的录像，输出保留原视角只去抖的版本，或转成正对机台、8 个判定点和 8 个按键都钉在固定位置的版本。
+
+- **传统 CV 算法，CPU 就能跑**：OpenCV + NumPy + SciPy，不依赖任何学习型模型。YOLO 等检测器只是可选插件，有 GPU 时用来加速。
+- **不用手动标点**：自动找机台、挑参考帧、精确校准 8 个判定点。
+- **内外圈同步识别**：屏幕（判定点）和按键是同一个相机下不同高度的两层，一起求解，两层不会互相错位。
+- **每次出片都带对比视频**（左原片、右成品）。锁不上的段落显示原画面并淡入淡出，不出现黑屏或“未锁定”占位。
+
+> 本项目是玩家自制的录像处理工具，与 SEGA 及舞萌DX官方无关。
+
+## 能输出什么
+
+| 成品 | 说明 | 脚本 |
+|---|---|---|
+| 防抖版（推荐默认） | 保留拍摄视角，只去掉手抖 | `stabilize.py` |
+| 回正机台版 | 正对机台：屏幕 + 8 键 + 机台外壳 | `render3.py … cabinet` |
+| 纯屏幕版 | 只有圆形屏幕，正对、对齐 8 个判定点（谱面/判定识别用） | `render3.py … screen_only` |
+
+辅助工具：外部音乐自动对点（`audio_sync.py`）、simai 谱面解析和叠加（`chart.py`）、剪辑软件工程导出（AE / Premiere / 达芬奇 / Final Cut / 剪映，`export_editors.py`）、YOLO 训练集自动导出（`export_yolo.py`）。
+
+## 原理一句话
+
+所有模块共用一个**规范坐标**：屏幕圆心为原点，判定环半径为 1，8 个判定点和按键在 22.5° + 45°·k。每帧求一个“画面 → 规范坐标”的单应。机台上高度为 h 的点（按键凸出、黑色边沿也凸出）满足
+
+```
+画面位置 = G_s·(x, y, 1) + h · w
+```
+
+其中 G_s 是屏幕单应，w 是随相机姿态缓慢变化的视差向量。这一个模型同时解释了按键层的偏移、斜拍时黑边“一边多一边少”，以及两层拼接的重影，而且不需要相机内参（iPhone 的电子防抖每帧都会改内参）。
+
+## 环境
+
+- Python 3.11+，`pip install opencv-python-headless numpy scipy`
+- ffmpeg（HDR → SDR、编码）
+- 实测：2 核 CPU、无 GPU 可跑完整流程。回正渲染约 300～500 帧/分钟，防抖约 1000 帧/分钟。
+
+## 快速开始
+
+原片是 iPhone HDR（HLG）时，先转 SDR + 恒定帧率：
+
+```bash
+ffmpeg -i in.mov -vf "fps=30000/1001,zscale=t=linear:npl=100,format=gbrpf32le,zscale=p=bt709,tonemap=tonemap=hable:desat=0,zscale=t=bt709:m=bt709:r=tv,format=yuv420p" -c:v libx264 -preset ultrafast -crf 14 -c:a copy sdr.mp4
+```
+
+以下命令都在 `maimai_rectify/` 目录里运行：
+
+```bash
+python track.py sdr.mp4 auto track.npz                                   # 自动找机台、挑参考帧、跟踪
+python calibrate.py sdr.mp4 track.npz track_cal.npz --debug cal.jpg      # 中位图上精确校准 8 个判定点
+python rescue.py sdr.mp4 track_cal.npz track_cal_template.png track2.npz # 找回丢失帧
+python dotlock.py sdr.mp4 track2.npz lockA.npz --eval                    # 第一轮 8 点锁定
+python relocalize.py sdr.mp4 lockA.npz reloc.npz                         # 用机台外圈找回选歌/结算等段落
+
+python dotlock.py sdr.mp4 track2.npz lockS.npz --eval --init reloc.npz                    # 屏幕层：8 点锁定
+python dotlock.py sdr.mp4 track2.npz lockB.npz --eval --init lockS.npz --buttons-only     # 按键层
+python jointlock.py fuse lockS.npz lockB.npz lockSf.npz lockBf.npz                         # 估视差，两层一致
+python dotlock.py sdr.mp4 track2.npz lockJ.npz --eval --init lockSf.npz --joint lockBf.npz --joint-buttons lockJB.npz   # 内外圈联合锁定
+
+python stabilize.py sdr.mp4 lockJ.npz out_stab                           # 防抖版（报告里附独立稳定性指标）
+python render3.py sdr.mp4 track2.npz out_cab cabinet 720 lockJ.npz lockJB.npz       # 回正机台版（按高度取样）
+python render3.py sdr.mp4 track2.npz out_scr screen_only 720 lockJ.npz lockJB.npz   # 纯屏幕版
+```
+
+每个输出目录里都有成品 `rectified.mp4` / `stabilized.mp4` 和对比视频 `compare.mp4`。
+
+## 检查与回归
+
+```bash
+python maimai_rectify/shake_metric.py out_stab/compare.mp4 --half right   # 独立稳定性指标：只看画面，不读锁定文件
+python tools/stability_regress.py <YOLO训练集目录>                         # 稳定性回归（合成用例 + 已有成品）
+tools/test_autoinit.sh <YOLO训练集目录>                                     # 自动初始化回归
+python tools/compare_render.py <YOLO训练集目录> IMG_5980 cmp.jpg            # 回正渲染同帧对比
+```
+
+## 目录
+
+```
+maimai_rectify/   主流水线和工具（各脚本开头的文档字符串有用法）
+  autoinit.py / calibrate.py      自动初始化（粗定位 + 中位图精校准）
+  track.py / rescue.py / relocalize.py
+  dotlock.py / jointlock.py       8 点锁定、内外圈联合锁定
+  relief.py / render3.py          按高度取样的回正渲染
+  stabilize.py / shake_metric.py  防抖、独立稳定性指标
+  assets/                         自动初始化用的小资产（由 tools/build_assets.py 生成）
+tools/            评估、仿真、合成测试视频、回归脚本
+tests/            稳定性回归用例和基线
+data/             三段实测素材的锁定结果（不含视频）
+docs/             HANDOFF.md（当前状态和验收数字，权威）、开发记录、最初方案、对比图
+```
+
+## 当前状态
+
+已完成并在离线数据上验证过（训练集帧、伪视频、仿真）。详细数字见 `docs/HANDOFF.md` §8。
+
+| 模块 | 结果 |
+|---|---|
+| 自动初始化 | 三段素材留一法，校准后 8 点误差中位 2.0 / 11.1 / 1.4 px（1080 宽）；4861 的手臂长期挡住 3 个点 |
+| 独立稳定性指标 | 合成抖动校验与真值相差 ≤6%，噪声底 0.09 px |
+| 内外圈联合锁定 | 仿真中判定点被挡时屏幕误差 p95 10.1 → 2.9 px；两层相对抖动消失 |
+| 按高度取样渲染 | 与旧两层 + edgecrop 一样干净，无拼缝，黑边自动标定，逐帧对称裁切 |
+
+**还没做**：上述新模块还没在原片上整段验收；音符（tap/hold/star）辅助定位的检测器；锁不上屏幕的段落做全局防抖；动态放大；运动相机镜头去畸变；360 全景素材实测。
+
+## 约定
+
+- 回复和文档用中文。
+- 长视频一律流式处理，不整段读进内存。
+- 交付文件名只用字母、数字、空格和 `._-`。
+- 不能出现黑屏或“未锁定”占位，不能有屏幕重影，不加压画面的黑框。
