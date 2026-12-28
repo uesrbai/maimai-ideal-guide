@@ -1,6 +1,6 @@
-# 开发记录（v3～v14）
+# 开发记录（v3～v15）
 
-[项目首页](../README.md) · [模块说明](../maimai_rectify/README.md) · [交接文档](HANDOFF.md) · **开发记录** · [Agent 说明](../AGENTS.md)
+[项目首页](../README.md) · [模块说明](../maimai_rectify/README.md) · [交接文档](HANDOFF.md) · **开发记录** · [Agent 使用说明](../AGENTS.md)
 
 > 本文只有中文。English: see [README.en.md](../README.en.md) and [module overview](../maimai_rectify/README.en.md).
 
@@ -17,6 +17,22 @@
 5. 评估：`python evaluate.py out/rectified.mp4 <参考帧号> 5 out/eval.png`
 
 依赖：Python 3.11+、opencv-python（需要 SIFT，4.4 以上自带）、numpy、ffmpeg。
+
+## v15 maiig 命令：安装、一条命令流水线、终端交互界面
+
+```
+pipx install git+https://github.com/uesrbai/maimai-ideal-guide   # 或 pip install -e .（开发）
+maiig                        # 打开交互界面
+maiig run 视频.mov [-o 目录] [-m stab,cabinet,screen] [--force] [--only 步骤]
+maiig steps / check / metric 输出目录
+```
+- `pipeline.py`：13 步（sdr → track auto → calibrate → rescue → lock1 → reloc → lockS → lockB → fuse → joint → stab / cabinet / screen），
+  每步以子进程运行、输出逐行回传；中间结果在 `<输出目录>/work/`，输出比输入新就跳过；`calibrate`、`reloc` 失败时沿用上一步结果（日志里是 `[退路]`）。
+  HDR（HLG/PQ）由 ffprobe 判断，自动色调映射。
+- `tui.py`（Textual）：左侧菜单（一键出片 / 单步执行 / 检查与指标 / 环境检查 / 使用说明），选视频弹窗只列文件夹和视频，
+  步骤表格 + 实时日志，可停止，完成后打开输出目录。关掉了 Textual 自带的命令面板（它占用 F1），说明页用 F2。
+- 验证：5044 伪视频 `maiig run` 跑通 13 步、三种成品（4 核 4 分 10 秒，11 秒视频）；再跑一次全部跳过；
+  界面用 `App.run_test()` 无头测试（菜单切换、单步执行、浏览弹窗、环境检查表）；干净 venv 里 `pip install` 后任意目录可用，资产文件已打包。
 
 ## v14 按高度取样的回正渲染 relief.py
 

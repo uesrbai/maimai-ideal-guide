@@ -2,7 +2,7 @@
 
 [中文](README.md) | **English**
 
-**Home** · [Modules](maimai_rectify/README.en.md) · [Handoff notes (Chinese)](docs/HANDOFF.md) · [Dev log (Chinese)](docs/dev_log_README.md) · [Agent guide (Chinese)](AGENTS.md)
+**Home** · [Modules](maimai_rectify/README.en.md) · [Handoff notes (Chinese)](docs/HANDOFF.md) · [Dev log (Chinese)](docs/dev_log_README.md) · [Agent usage guide (Chinese)](AGENTS.md)
 
 A **stabilization** and **front-view rectification** tool for maimai DX gameplay videos. Phone footage shot at an angle, with shaky hands and varying distance, becomes either a stabilized version that keeps the original viewpoint, or a front-on view of the cabinet with the 8 judgement dots and 8 buttons pinned in fixed positions.
 
@@ -33,15 +33,42 @@ picture position = G_s·(x, y, 1) + h · w
 
 where G_s is the screen homography and w is a parallax vector that changes only slowly with the camera pose. This single model explains the offset of the button layer, the "more on one side, less on the other" bezel in oblique shots, and the ghosting of two-layer stitching, and it needs no camera intrinsics (iPhone electronic stabilization changes them every frame).
 
-## Requirements
+## Installation
 
-- Python 3.11+, `pip install opencv-python-headless numpy scipy`
-- ffmpeg (HDR → SDR, encoding)
-- Tested on a 2-core CPU without GPU for the whole pipeline. Front-view rendering runs at about 300–500 frames/min, stabilization at about 1000 frames/min.
+```bash
+pipx install git+https://github.com/uesrbai/maimai-ideal-guide
+```
+
+After that the `maiig` command works in any terminal. Without pipx you can use `pip install git+https://github.com/uesrbai/maimai-ideal-guide`.
+
+- Requires Python 3.10+ and ffmpeg: macOS `brew install ffmpeg`; Windows: download from ffmpeg.org and add it to PATH; Linux `sudo apt install ffmpeg`.
+- Run `maiig check` to check the environment.
+- No GPU needed. Measured on a 4-core CPU, producing all three outputs takes about 20× the video length (4 minutes for an 11-second video).
 
 ## Quick start
 
-If the source is iPhone HDR (HLG), convert it to SDR at a constant frame rate first:
+In a terminal, type:
+
+```bash
+maiig
+```
+
+This opens the interactive interface: pick a video → tick the outputs you want → Start. Each step's progress and log show in the interface; when it finishes, click "打开输出目录" (open output folder). If you stop and start again, finished steps are skipped automatically.
+
+Or run everything with one command (for scripts and agents):
+
+```bash
+maiig run IMG_5980.mov                       # all three outputs by default, into ./maiig_out/IMG_5980
+maiig run IMG_5980.mov -m stab -o out        # stabilized version only
+maiig metric ./maiig_out/IMG_5980            # independent stability metric on the outputs
+maiig --help
+```
+
+The outputs are in the `stab/`, `cabinet/` and `screen/` folders of the output directory, each with the result and a side-by-side `compare.mp4`.
+
+### Running the steps by hand (for development)
+
+`maiig run` calls these scripts in order. If the source is iPhone HDR (HLG), convert it to SDR at a constant frame rate first:
 
 ```bash
 ffmpeg -i in.mov -vf "fps=30000/1001,zscale=t=linear:npl=100,format=gbrpf32le,zscale=p=bt709,tonemap=tonemap=hable:desat=0,zscale=t=bt709:m=bt709:r=tv,format=yuv420p" -c:v libx264 -preset ultrafast -crf 14 -c:a copy sdr.mp4
@@ -66,8 +93,6 @@ python render3.py sdr.mp4 track2.npz out_cab cabinet 720 lockJ.npz lockJB.npz   
 python render3.py sdr.mp4 track2.npz out_scr screen_only 720 lockJ.npz lockJB.npz   # screen only
 ```
 
-Each output directory holds the result `rectified.mp4` / `stabilized.mp4` and the comparison video `compare.mp4`.
-
 ## Checks and regression
 
 ```bash
@@ -86,12 +111,14 @@ python tools/compare_render.py <YOLO dataset dir> IMG_5980 cmp.jpg          # sa
 | [Dev log](docs/dev_log_README.md) (Chinese) | Commands and approach of each prototype version (v3–v14) |
 | [Original design](docs/original_design.md) (Chinese) | The overall plan from early December (module split, milestones); the handoff notes take precedence |
 | [Comparison images](docs/images/) | Before/after screenshots of the key problems |
-| [Agent guide](AGENTS.md) (Chinese) | Working rules for LLMs / agents: both understanding and actions need the user's approval first |
+| [Agent usage guide](AGENTS.md) (Chinese) | For LLMs / agents operating this tool for a user: installing, producing outputs; understanding and every action need the user's approval first |
+| [Development guide](CLAUDE.md) (Chinese) | For developers / AI changing this project's code: conventions, validation, known pitfalls |
 
 ## Layout
 
 ```
 maimai_rectify/   main pipeline and tools (each script's docstring has its usage)
+  cli.py / pipeline.py / tui.py   the maiig command: one-command pipeline, terminal interface
   autoinit.py / calibrate.py      auto-initialization (coarse pose + median-view calibration)
   track.py / rescue.py / relocalize.py
   dotlock.py / jointlock.py       8-dot lock, joint inner/outer lock
@@ -114,6 +141,7 @@ Done and validated on offline data (training-set frames, pseudo-videos, simulati
 | Independent stability metric | Within 6% of ground truth on synthetic shake; noise floor 0.09 px |
 | Joint inner/outer lock | In simulation with hidden judgement dots, screen error p95 10.1 → 2.9 px; relative jitter between the two layers is gone |
 | Rendering by height | As clean as the old two-layer + edgecrop, no seam, automatic lip calibration, per-frame symmetric crop |
+| `maiig` command and interface | One command runs all 13 steps and three outputs on a pseudo-video; resumes where it stopped; works from a clean install |
 
 **Not done yet**: full-length acceptance of the new modules on the original clips; a note (tap/hold/star) detector for positioning aid; global stabilization for segments where the screen cannot be locked; dynamic zoom; lens undistortion for action cameras; real 360° footage.
 

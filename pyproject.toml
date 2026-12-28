@@ -1,0 +1,25 @@
+[build-system]
+requires = ["setuptools>=64"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "maimai-ideal-guide"
+version = "0.1.0"
+description = "舞萌DX录像防抖 + 正视角还原，纯传统CV，CPU可跑 / maimai DX gameplay video stabilization and front-view rectification"
+readme = "README.md"
+requires-python = ">=3.10"
+dependencies = [
+    "numpy>=1.24",
+    "scipy>=1.10",
+    "opencv-python-headless>=4.5",
+    "textual>=0.60",
+]
+
+[project.scripts]
+maiig = "maimai_rectify.cli:main"
+
+[tool.setuptools]
+packages = ["maimai_rectify"]
+
+[tool.setuptools.package-data]
+maimai_rectify = ["assets/*", "*.txt", "*.md"]

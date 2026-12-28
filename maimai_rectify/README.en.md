@@ -2,13 +2,21 @@
 
 [中文](README.md) | **English**
 
-[Home](../README.en.md) · **Modules** · [Handoff notes (Chinese)](../docs/HANDOFF.md) · [Dev log (Chinese)](../docs/dev_log_README.md) · [Agent guide (Chinese)](../AGENTS.md)
+[Home](../README.en.md) · **Modules** · [Handoff notes (Chinese)](../docs/HANDOFF.md) · [Dev log (Chinese)](../docs/dev_log_README.md) · [Agent usage guide (Chinese)](../AGENTS.md)
 
 All the scripts live here. Each script's docstring has its full usage; the per-version approach and commands are in the [dev log](../docs/dev_log_README.md) (Chinese only). Run the commands below from this directory.
 
 ## Canonical coordinates
 
 Screen centre at the origin, judgement-ring radius = 1, y pointing down; the 8 judgement dots and 8 buttons sit at 22.5° + 45°·k (clockwise from the top, k=0 is the top-right one). The display edge is at r≈1.125, the button reference point at r≈1.33. `Hcan` = 3×3 homography from source-video pixels to canonical coordinates. A plane at height h: `G_h = G_s + h·w` (G_s = Hcan⁻¹, w is the parallax vector, buttons at h=1).
+
+## Command entry point (maiig)
+
+| Script | What it does |
+|---|---|
+| `cli.py` | The `maiig` command: no arguments opens the interactive interface; `run` / `steps` / `check` / `metric` subcommands |
+| `pipeline.py` | One-command pipeline: calls the scripts below in order as subprocesses, caches results in `<output dir>/work/`, resumes where it stopped, falls back when an optional step fails |
+| `tui.py` | Terminal interface (Textual): pick a video, tick outputs, step progress, live log, single steps, metrics, environment check |
 
 ## Main pipeline (in call order)
 

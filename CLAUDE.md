@@ -1,7 +1,58 @@
-# CLAUDE.md
+# CLAUDE.md：开发规范
 
-舞萌DX（maimai DX）打歌录像的防抖与正视角还原工具。
+[项目首页](README.md) · [模块说明](maimai_rectify/README.md) · [交接文档](docs/HANDOFF.md) · [开发记录](docs/dev_log_README.md) · [Agent 使用说明](AGENTS.md)
 
-**工作规则见 [AGENTS.md](AGENTS.md)，开工前必读。** 最重要的一条：理解和操作都要先得到用户同意，才能继续——先复述理解，再给计划，用户明确同意后才执行；改文件、跑耗时任务、提交推送等每次都要单独确认。
+舞萌DX（maimai DX）打歌录像的防抖与正视角还原工具。本文写给**修改这个项目代码**的 AI 助手。
+替用户使用这个工具（出片）的 Agent 请看 [AGENTS.md](AGENTS.md)。
 
-阅读顺序：[AGENTS.md](AGENTS.md) → [docs/HANDOFF.md](docs/HANDOFF.md)（权威）→ [maimai_rectify/README.md](maimai_rectify/README.md) → [docs/dev_log_README.md](docs/dev_log_README.md)。
+## 开始前先读
+
+1. [docs/HANDOFF.md](docs/HANDOFF.md)：当前状态、红线、剩余任务、验收标准（**权威**）；§8 是各轮进展和数字
+2. [maimai_rectify/README.md](maimai_rectify/README.md)：每个脚本做什么、主流水线顺序、数据文件字段
+3. [docs/dev_log_README.md](docs/dev_log_README.md)：逐版的命令和做法
+4. [docs/images/](docs/images/)：关键问题的前后对比图
+
+## 约定
+
+- 回复和文档用中文。README 和模块说明另有英文版（`*.en.md`），章节一一对应，改一份要同步另一份。
+- 核心流水线必须是传统 CV、CPU 可跑；学习型模型（YOLO 等）只能是可选插件，没有模型时流水线照常工作。
+- 每次出片默认带对比视频（左原片、右成品）。
+- 不能出现黑屏或“未锁定”占位，不能有屏幕重影，不要加压画面的黑框。
+- 长视频流式处理，不要整段读进内存。
+- 交付文件名只用字母、数字、空格和 `._-`。
+- `data/` 里是三段素材的最终锁定结果（不含视频）。原片由用户另外提供。YOLO 训练集（939 帧，半分辨率）也不在仓库里，要用户给路径。
+- 有取舍的地方（裁多少、要不要牺牲画面完整）先出对比给用户看，不要自己定死。
+- 汇报只说真的跑过的结果；分清“自证”指标（同一份锁定算的）和“独立”指标（`shake_metric.py`、和标注比）；没在原片上验证过的要明说。
+- 命令行入口是 `maimai_rectify/cli.py`（安装后的 `maiig`），流水线在 `pipeline.py`，界面在 `tui.py`。新增或改动步骤时三者要一致，并同步 [AGENTS.md](AGENTS.md) 里给用户看的说明。
+
+## 验证方法（改算法后用哪个）
+
+| 要验证什么 | 命令 | 需要什么 |
+|---|---|---|
+| 自动初始化 | `tools/test_autoinit.sh <训练集>` | 训练集 |
+| 稳定性（独立指标） | `python tools/stability_regress.py <训练集>` | 训练集；有原片成品时自动加测 |
+| 指标本身 | `python tools/validate_shake_metric.py <训练集>` | 训练集 |
+| 联合锁定 | `python tools/sim_jointlock.py data/IMG_5980/lockS3.npz data/IMG_5980/lockB3r2.npz` | 只要 `data/` |
+| 回正渲染 | `python tools/compare_render.py <训练集> IMG_5980 cmp.jpg` | 训练集；**要看图，不要只看数字** |
+| 一条命令全流程 | `tools/make_fake_video.py <训练集> IMG_5044 fake.mp4 gt.npy` 后 `maiig run fake.mp4` | 训练集 |
+| 交互界面 | Textual 的 `App.run_test()` 无头测试（见开发记录 v15） | — |
+
+没有原片时用伪视频（训练集帧拼成）或合成视频（`tools/make_shaky_video.py`）端到端跑，汇报时说明。
+
+## 已经踩过的坑
+
+- `cv2.getPerspectiveTransform` 用 float32：在 `least_squares` 里数值求导时小步长被精度吃掉，求解器一步不动。用 float64 的 4 点解（`jointlock.persp64`、`dotlock.persp64`）。
+- NumPy 2 的 `np.cross` 不再支持 2 维向量，要手写叉积。
+- 训练集里的按键标注等于屏幕层投影，不含视差；视差要从 `data/` 的锁定取（`tools/frame_poses.py`，帧号可对上）。
+- `data/*/edgefix.npz` 是在两层拼接后的成品上量的；按高度渲染的标定要在单平面中位图上重新量（`relief.measure_lip_curve`）。
+- IMG_4861 的按键层锁定没做过视差修正，视差约为 0，用它估的黑边高度没有物理意义。
+- 黑边顶面内沿在 r≈1.15，不是屏幕边 1.125，中间是斜内壁。
+- `calibrate.py` 的自适应 RANSAC 阈值、点少时只解仿射两个开关实测会让 5980 锁错，默认关闭；纹理下限 `GUARD_STD=2.0` 不能再降。
+- 约束很少时联合求解会过拟合：按约束数和观测角度覆盖降自由度（`jointlock.pick_model`）。
+- 单帧的音符轨道约束只在中等遮挡时有帮助，极端遮挡时变差，默认不用。
+- Textual：F1 被自带命令面板占用（界面已关掉命令面板，说明页用 F2）；无头测试时焦点在输入框上，回车会被输入框收走。
+
+## 交付
+
+- 更新 [交接文档 §8](docs/HANDOFF.md#8-进展记录)：做了什么、数字、限制、下一步；在[开发记录](docs/dev_log_README.md)加一节。
+- 提交信息用中文。

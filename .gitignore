@@ -1,3 +1,6 @@
 __pycache__/
 *.pyc
 dist/
+*.egg-info/
+build/
+maiig_out/

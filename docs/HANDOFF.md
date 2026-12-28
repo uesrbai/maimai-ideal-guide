@@ -1,10 +1,10 @@
 # 舞萌DX录像处理：交接文档（给 Claude Code）
 
-[项目首页](../README.md) · [模块说明](../maimai_rectify/README.md) · **交接文档** · [开发记录](dev_log_README.md) · [Agent 说明](../AGENTS.md)
+[项目首页](../README.md) · [模块说明](../maimai_rectify/README.md) · **交接文档** · [开发记录](dev_log_README.md) · [Agent 使用说明](../AGENTS.md)
 
 > 本文只有中文。English: see [README.en.md](../README.en.md).
 
-更新：2026-12-26。这份文档是**当前状态的权威说明**。`docs/original_design.md` 是 12 月初的最初方案，里面的模块拆分和里程碑仍可参考，但方向和细节以本文为准。`docs/dev_log_README.md` 是原型逐版的开发记录（v3～v14）。
+更新：2026-12-26。这份文档是**当前状态的权威说明**。`docs/original_design.md` 是 12 月初的最初方案，里面的模块拆分和里程碑仍可参考，但方向和细节以本文为准。`docs/dev_log_README.md` 是原型逐版的开发记录（v3～v15）。
 
 ---
 
@@ -118,7 +118,7 @@ python stabilize.py sdr.mp4 lockS3.npz out_stab
 
 ### P0：把原型变成可交付的工具
 
-1. **工程化成一个包 + 一条命令**
+1. **工程化成一个包 + 一条命令** —— 2026-12-28 已完成 `maiig` 命令（安装、一条命令、断点续跑、交互界面），见 §8；目录未按 original_design 重组，仍是平铺脚本
    - 按 original_design.md 的目录结构重组：`maimai_rectify/{io,detect,track,lock,render,stabilize,export}`，`configs/`，`cli.py`。
    - `maimai-rectify run input.mov --out dir --modes stab,cabinet,screen [--compare]`：自动做 HDR→SDR/CFR、跟踪、锁定、ringshift、edgecrop，然后出片。
    - 中间结果缓存成 npz，可断点续跑。
@@ -376,3 +376,15 @@ python stabilize.py sdr.mp4 lockJ.npz out_stab
 - 没有在真实连续视频上看过整段效果（裁切半径随视角的变化、手臂跨过黑边时的样子）。
 - 剖面的过渡段（1.21~1.27）和外壳高度（固定 1）是假设，没测；按键面以外的机台外壳如果实际更凸，回正后外圈会略有偏离。
 - 手臂、身体不在任何一个高度上，跨过黑边时会随高度变化略有弯折（旧两层是错位，现在是平滑弯折）。
+
+### 2026-12-28：maiig 命令（安装 + 一条命令 + 终端交互界面）
+
+用户要求：安装后在任何有权限的终端输入 `maiig`，打开命令行里可操作的图形界面。
+
+- **安装**：根目录 `pyproject.toml`，`pipx install git+https://github.com/uesrbai/maimai-ideal-guide`（或 pip）后 `maiig` 全局可用；依赖 numpy、scipy、opencv-python-headless、textual；ffmpeg 需另装。
+- **`maiig run`**（P0-1 的一条命令）：`pipeline.py` 13 步，子进程逐行回传日志，`work/` 缓存、断点续跑，`calibrate` / `reloc` 失败走退路。
+- **`maiig`（无参数）**：Textual 终端界面，见开发记录 v15。
+- **验证**：5044 伪视频端到端 4 分 10 秒（4 核，11 秒视频，三种成品），重跑全部跳过；界面无头测试通过；干净 venv 安装可用。
+- **耗时实测**：约为视频时长的 20 倍（三种成品全出）。2.5 分钟原片预计近 1 小时，已写进 AGENTS.md 和界面说明。
+- **文档**：`AGENTS.md` 改为给替用户操作本工具的 Agent 的使用说明（理解和每个操作先经用户同意）；开发规范放回 `CLAUDE.md`。
+- **还没做**：没在原片和 Windows / macOS 真机终端上试过界面；没有按 original_design 重组目录；`maiig` 还不支持批量处理多段视频。

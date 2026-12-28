@@ -2,7 +2,7 @@
 
 **中文** | [English](README.en.md)
 
-**项目首页** · [模块说明](maimai_rectify/README.md) · [交接文档](docs/HANDOFF.md) · [开发记录](docs/dev_log_README.md) · [Agent 说明](AGENTS.md)
+**项目首页** · [模块说明](maimai_rectify/README.md) · [交接文档](docs/HANDOFF.md) · [开发记录](docs/dev_log_README.md) · [Agent 使用说明](AGENTS.md)
 
 舞萌DX（maimai DX）打歌录像的**防抖**与**正视角还原**工具。手机斜着拍、手抖、站位不一的录像，输出保留原视角只去抖的版本，或转成正对机台、8 个判定点和 8 个按键都钉在固定位置的版本。
 
@@ -33,15 +33,42 @@
 
 其中 G_s 是屏幕单应，w 是随相机姿态缓慢变化的视差向量。这一个模型同时解释了按键层的偏移、斜拍时黑边“一边多一边少”，以及两层拼接的重影，而且不需要相机内参（iPhone 的电子防抖每帧都会改内参）。
 
-## 环境
+## 安装
 
-- Python 3.11+，`pip install opencv-python-headless numpy scipy`
-- ffmpeg（HDR → SDR、编码）
-- 实测：2 核 CPU、无 GPU 可跑完整流程。回正渲染约 300～500 帧/分钟，防抖约 1000 帧/分钟。
+```bash
+pipx install git+https://github.com/uesrbai/maimai-ideal-guide
+```
+
+装好后在任意终端都能用 `maiig` 命令。没有 pipx 也可以用 `pip install git+https://github.com/uesrbai/maimai-ideal-guide`。
+
+- 需要 Python 3.10+ 和 ffmpeg：macOS `brew install ffmpeg`；Windows 从 ffmpeg.org 下载并加入 PATH；Linux `sudo apt install ffmpeg`。
+- 运行 `maiig check` 检查环境。
+- 不需要显卡。实测在 4 核 CPU 上，三种成品全出大约是视频时长的 20 倍（11 秒视频 4 分钟）。
 
 ## 快速开始
 
-原片是 iPhone HDR（HLG）时，先转 SDR + 恒定帧率：
+在终端输入：
+
+```bash
+maiig
+```
+
+打开交互界面：选视频 → 勾选要出的成品 → 开始，界面里能看到每一步的进度和日志，跑完点“打开输出目录”。中途停止后再开始，已完成的步骤会自动跳过。
+
+也可以一条命令跑完（适合脚本和 Agent）：
+
+```bash
+maiig run IMG_5980.mov                       # 默认三种成品都出，输出到 ./maiig_out/IMG_5980
+maiig run IMG_5980.mov -m stab -o out        # 只出防抖版
+maiig metric ./maiig_out/IMG_5980            # 对成品跑独立稳定性指标
+maiig --help
+```
+
+成品在输出目录的 `stab/`、`cabinet/`、`screen/` 里，每种都有成品和左右对比视频 `compare.mp4`。
+
+### 手动逐步运行（开发用）
+
+`maiig run` 内部就是按顺序调用下面这些脚本。原片是 iPhone HDR（HLG）时，先转 SDR + 恒定帧率：
 
 ```bash
 ffmpeg -i in.mov -vf "fps=30000/1001,zscale=t=linear:npl=100,format=gbrpf32le,zscale=p=bt709,tonemap=tonemap=hable:desat=0,zscale=t=bt709:m=bt709:r=tv,format=yuv420p" -c:v libx264 -preset ultrafast -crf 14 -c:a copy sdr.mp4
@@ -66,8 +93,6 @@ python render3.py sdr.mp4 track2.npz out_cab cabinet 720 lockJ.npz lockJB.npz   
 python render3.py sdr.mp4 track2.npz out_scr screen_only 720 lockJ.npz lockJB.npz   # 纯屏幕版
 ```
 
-每个输出目录里都有成品 `rectified.mp4` / `stabilized.mp4` 和对比视频 `compare.mp4`。
-
 ## 检查与回归
 
 ```bash
@@ -86,12 +111,14 @@ python tools/compare_render.py <YOLO训练集目录> IMG_5980 cmp.jpg           
 | [开发记录](docs/dev_log_README.md) | 原型逐版（v3～v14）的命令和做法 |
 | [最初方案](docs/original_design.md) | 12 月初的整体方案（模块拆分、里程碑），方向以交接文档为准 |
 | [对比图](docs/images/) | 关键问题的前后对比截图 |
-| [Agent 说明](AGENTS.md) | 给 LLM / Agent 的工作规则：理解和操作都要先经用户同意 |
+| [Agent 使用说明](AGENTS.md) | 给替用户操作本工具的 LLM / Agent：怎么装、怎么出片，理解和每个操作都要先经用户同意 |
+| [开发规范](CLAUDE.md) | 给修改本项目代码的开发者 / AI：约定、验证方法、踩过的坑 |
 
 ## 目录
 
 ```
 maimai_rectify/   主流水线和工具（各脚本开头的文档字符串有用法）
+  cli.py / pipeline.py / tui.py   maiig 命令：一条命令流水线、终端交互界面
   autoinit.py / calibrate.py      自动初始化（粗定位 + 中位图精校准）
   track.py / rescue.py / relocalize.py
   dotlock.py / jointlock.py       8 点锁定、内外圈联合锁定
@@ -114,6 +141,7 @@ docs/             HANDOFF.md（当前状态和验收数字，权威）、开发�
 | 独立稳定性指标 | 合成抖动校验与真值相差 ≤6%，噪声底 0.09 px |
 | 内外圈联合锁定 | 仿真中判定点被挡时屏幕误差 p95 10.1 → 2.9 px；两层相对抖动消失 |
 | 按高度取样渲染 | 与旧两层 + edgecrop 一样干净，无拼缝，黑边自动标定，逐帧对称裁切 |
+| `maiig` 命令和界面 | 伪视频上一条命令跑通全部 13 步、三种成品；断点续跑；干净环境安装可用 |
 
 **还没做**：上述新模块还没在原片上整段验收；音符（tap/hold/star）辅助定位的检测器；锁不上屏幕的段落做全局防抖；动态放大；运动相机镜头去畸变；360 全景素材实测。
 
