@@ -86,12 +86,13 @@ def stack_views(stack, valid, pcts=VIEW_PCTS):
 def calibrate_views(views, verbose=False):
     """对几种分位数视图各校准一次，取质量最高的。返回 (C, info, 用的视图下标)。"""
     best = (None, dict(quality=-9.0, reason='判定点不够清楚'), -1)
-    for j, M in enumerate(views):
-        if verbose:
-            print(f' 视图 {j}（{VIEW_PCTS[j] if j < len(VIEW_PCTS) else "?"} 分位）')
-        C, info = calibrate(M, verbose=verbose)
-        if C is not None and info['quality'] > best[1]['quality']:
-            best = (C, info, j)
+    for prefix in (False, True):
+        for j, M in enumerate(views):
+            if verbose:
+                print(f' 视图 {j}（{VIEW_PCTS[j] if j < len(VIEW_PCTS) else "?"} 分位）' + ('，宽范围预校正' if prefix else ''))
+            C, info = calibrate(M, verbose=verbose, prefix=prefix)
+            if C is not None and info['quality'] > best[1]['quality']:
+                best = (C, info, j)
     return best
 
 
@@ -138,22 +139,23 @@ def deradial(Mk):
     return Mk - np.interp(_RMAP, rr, prof).astype(np.float32)
 
 
-def folded_peaks(Mk, n=3):
-    """按 45° 扇区折叠，返回前 n 个峰 (扇区内角度°, 半径, 清晰度)。"""
+def folded_peaks(Mk, n=3, rr=None, win=0.15):
+    """按 45° 扇区折叠，返回前 n 个峰 (扇区内角度°, 半径, 清晰度)。rr：采样半径（默认 0.8~1.2），win：只在 |r-1|<win 内找峰。"""
+    RRp_ = RRp if rr is None else rr
     th = np.deg2rad(np.arange(NT) * 360 / NT)
-    X = S / 2 + K * RRp[None] * np.sin(th)[:, None]
-    Y = S / 2 - K * RRp[None] * np.cos(th)[:, None]
+    X = S / 2 + K * RRp_[None] * np.sin(th)[:, None]
+    Y = S / 2 - K * RRp_[None] * np.cos(th)[:, None]
     P = cv2.remap(Mk, X.astype(np.float32), Y.astype(np.float32), cv2.INTER_LINEAR)
     P = P - np.median(P, 0, keepdims=True)
     P = P - cv2.GaussianBlur(P, (0, 0), sigmaX=0.1, sigmaY=NT / 72)
     T = np.median(P.reshape(8, NT // 8, -1), 0)
     E = cv2.GaussianBlur(np.abs(T), (0, 0), 3)
-    E[:, np.abs(RRp - 1) > 0.15] = 0
+    E[:, np.abs(RRp_ - 1) > win] = 0
     base = np.median(E[E > 0]) + 1e-6
     out = []
     for _ in range(n):
         ti, ri = np.unravel_index(np.argmax(E), E.shape)
-        out.append((ti * 360 / NT, RRp[ri], E[ti, ri] / base))
+        out.append((ti * 360 / NT, RRp_[ri], E[ti, ri] / base))
         w = int(4 * NT / 360)
         E[np.arange(ti - w, ti + w + 1) % E.shape[0]] = 0
     return out
@@ -270,6 +272,61 @@ def ring_dot_search(Mk):
         if len(res) >= 3:
             break
     return res
+
+
+def ring_peaks_ordered(Mk, min_sep=20.0):
+    """强透视时 8 个点的角度间隔可以从 35° 到 55° 不等。沿环带取 8 个最强、彼此至少隔 min_sep 度的峰，
+    按角度顺序编号（不假设均匀分布），整体编号起点取使滚转最接近 0 的那个。返回 [(8 个点规范坐标, 得分, 滚转°)]。"""
+    th = np.arange(0, 360, 0.25)
+    rr = np.arange(0.85, 1.3, 0.5 / K)
+    D = cv2.GaussianBlur(np.abs(Mk), (0, 0), 0.015 * K)
+    X = S / 2 + K * rr[None] * np.sin(np.deg2rad(th))[:, None]
+    Y = S / 2 - K * rr[None] * np.cos(np.deg2rad(th))[:, None]
+    P = cv2.remap(D, X.astype(np.float32), Y.astype(np.float32), cv2.INTER_LINEAR)
+    # 环带所在半径：各角度最强响应半径的中位数，只在它 ±0.08 内找点
+    rb = np.median(rr[np.argmax(P, 1)])
+    band = np.abs(rr - rb) < 0.08
+    a = P[:, band].max(1)
+    ri = np.where(band)[0][np.argmax(P[:, band], 1)]
+    a = np.convolve(np.r_[a[-8:], a, a[:8]], np.ones(5) / 5, 'same')[8:-8]
+    order = np.argsort(-a)
+    cand = []
+    for i in order:                                    # 候选：前 16 个、彼此至少隔 12°
+        if all(min(abs(th[i] - th[j]), 360 - abs(th[i] - th[j])) >= 12 for j in cand):
+            cand.append(i)
+        if len(cand) == 16:
+            break
+    if len(cand) < 8:
+        return []
+    cand = sorted(cand, key=lambda i: th[i])
+    an = a[cand] / (a[cand].max() + 1e-9)
+    import itertools
+    best_pick, best_score = None, -1e9
+    for comb in itertools.combinations(range(len(cand)), 8):
+        t8 = th[[cand[c] for c in comb]]
+        gaps = np.diff(np.r_[t8, t8[0] + 360])
+        if gaps.min() < min_sep or gaps.max() > 75:
+            continue
+        smooth = np.abs(np.diff(np.r_[gaps, gaps[0]])).mean() / 45     # 透视造成的间隔变化是平滑的
+        score = an[list(comb)].mean() - 1.5 * smooth
+        if score > best_score:
+            best_pick, best_score = [cand[c] for c in comb], score
+    if best_pick is None:
+        return []
+    picks = best_pick
+    ang = np.deg2rad(th[picks]); r = rr[ri[picks]]
+    pts = np.stack([r * np.sin(ang), -r * np.cos(ang)], 1)
+    best = None
+    for s in range(8):                                 # 第 picks[s] 个点编号为 0
+        idx = (np.arange(8) - s) % 8
+        d = (np.degrees(ang) - (22.5 + 45 * idx) + 180) % 360 - 180
+        roll = float(np.degrees(np.angle(np.mean(np.exp(1j * np.deg2rad(d))))))
+        if best is None or abs(roll) < abs(best[1]):
+            best = (idx, roll)
+    idx, roll = best
+    exp = np.zeros((8, 2)); exp[idx] = pts
+    score = float(np.median(a[picks]) / (np.median(a) + 1e-6))
+    return [(exp, score, roll)]
 
 
 def blob_ransac(Mk, per_sector=4, iters=4000, tol=0.05):
@@ -426,9 +483,53 @@ def dot_consistency(Mh, C):
     return float(np.mean(per_dot[:6]))           # 允许 2 个点被手臂常年挡住
 
 
-def calibrate(M, verbose=False):
-    """M: 规范视图中位图（A 坐标）。返回 (C, info)：真实规范 = C · 当前规范；失败时 C=None。"""
+SCALE_RR = np.arange(0.7, 1.45, 1 / K)   # 粗定位尺度可能差 ±30%：先在这个范围里找判定点的真实半径
+
+
+def wide_ring_prefix(M, verbose=False):
+    """斜拍很厉害时，粗定位的规范视图离正面很远（环偏心、尺度差 15% 以上），后面的同心假设都失效。
+    先在宽范围（0.7~1.45）里拟合最清楚的那条环边（RANSAC 椭圆），把它变成以原点为圆心、半径 1 的正圆。
+    返回 (C, 内点比例)；拟合不好时返回单位阵。"""
+    C = np.eye(3)
+    frac = 0.0
+    for _ in range(3):
+        Cr, frac, pts = ring_fit(warp(M, C), r_rng=(0.7, 1.45), return_points=True)
+        if pts is None or frac < 0.45:
+            return np.eye(3), frac
+        (cx, cy), (w, h), ang = cv2.fitEllipse(pts)
+        t = np.deg2rad(ang)
+        R = np.array([[np.cos(t), -np.sin(t)], [np.sin(t), np.cos(t)]])
+        Mx = R @ np.diag([1 / (w / 2), 1 / (h / 2)]) @ R.T        # 椭圆 -> 单位圆（不保留半径：判定环附近最清楚的边就当作 1）
+        Cn = np.eye(3); Cn[:2, :2] = Mx; Cn[:2, 2] = -Mx @ np.array([cx, cy])
+        C = Cn @ C
+        if np.abs(Cn - np.eye(3)).max() < 0.01:
+            break
+    if verbose:
+        print(f'  宽范围环拟合：内点 {frac:.0%}，修正量 {correction_size(C):.3f}')
+    return C, frac
+
+
+def scale_prefix(Mh, verbose=False):
+    """粗定位尺度不准时（真实素材斜拍很厉害，可差 15% 以上）：在宽半径范围里按 45° 折叠，找 8 个点最清楚的半径 r0，
+    整体缩放 1/r0。返回 (C, r0, 清晰度)；不确定时返回单位阵。"""
+    pk = folded_peaks(deradial(Mh), n=1, rr=SCALE_RR, win=0.4)
+    th0, r0, sharp = pk[0]
+    if sharp < 6 or abs(r0 - 1) < 0.03:
+        return np.eye(3), 1.0, sharp
+    if verbose:
+        print(f'  尺度预校正：判定点在半径 {r0:.3f}（清晰度 {sharp:.1f}），整体缩放 {1 / r0:.3f}')
+    return np.diag([1 / r0, 1 / r0, 1.0]), float(r0), sharp
+
+
+def calibrate(M, verbose=False, prefix=True):
+    """M: 规范视图中位图（A 坐标）。返回 (C, info)：真实规范 = C · 当前规范；失败时 C=None。
+    prefix：先做宽范围环拟合 + 折叠定尺度（强斜拍、粗定位偏得多时需要；手臂常挡一侧时反而可能坏事，所以两种都试）。"""
     Mh = hp(M, 0.05 * K)
+    Cs = np.eye(3)
+    if prefix:
+        Cs, _ = wide_ring_prefix(M, verbose)              # 先定中心和形状
+        Csc, r0, _ = scale_prefix(warp(Mh, Cs), verbose)  # 再按 8 个点折叠定尺度
+        Cs = Csc @ Cs
 
     def affine_fix(C):
         frac = 0.0
@@ -437,7 +538,7 @@ def calibrate(M, verbose=False):
             C = Cr @ C
         return C, frac
 
-    C0, res = np.eye(3), []
+    C0, res = Cs, []
     for step, span in PERSP_GRID:                        # 透视分量：由粗到细的网格
         base, res = C0, []
         for p in np.arange(-span, span + 1e-9, step):
@@ -460,17 +561,21 @@ def calibrate(M, verbose=False):
         hyps.append((f'折叠 扇区角 {th0:.2f}° 半径 {r0:.3f} 清晰度 {sh:.1f}', np.stack([np.sin(t), -np.cos(t)], 1) * r0))
     for t0, pts, sc in ring_dot_search(deradial(warp(Mh, C))):   # 沿环逐点：允许透视造成的角度不均
         hyps.append((f'沿环 起始角 {t0:.1f}° 得分 {sc:.1f}', pts))
+    for exp, sc, roll in ring_peaks_ordered(deradial(warp(Mh, Cs))):   # 强透视：沿环按顺序取 8 个峰
+        hyps.append((f'沿环顺序 得分 {sc:.1f} 滚转 {roll:+.1f}°', exp, Cs))
     for exp, n_in, roll in blob_ransac(deradial(warp(Mh, C))):   # 透视大时：候选点 + RANSAC
         hyps.append((f'RANSAC 内点 {n_in} 滚转 {roll:+.1f}°', exp))
     best = None
-    for name, exp in hyps:
+    for h in hyps:
+        name, exp = h[0], h[1]
+        base = h[2] if len(h) > 2 else C
         # 起始角要接近 22.5°（滚转先验 ±22.5°），且第 0 个点要在右上
         a0 = np.degrees(np.arctan2(exp[0, 0], -exp[0, 1])) % 360
         if not (0 <= a0 < 45):
             if verbose:
                 print(f'  假设 {name}：第 0 点角度 {a0:.1f}° 不在 0~45°，跳过')
             continue
-        Cf, w, r = refine_dots(Mh, C, exp, verbose=verbose)
+        Cf, w, r = refine_dots(Mh, base, exp, verbose=verbose)
         cons = dot_consistency(Mh, Cf) if Cf is not None else 0.0
         q = float(np.mean(np.sort(w)[-6:]) + cons - 3 * r) if Cf is not None and cons > MIN_CONSISTENCY else -9.0
         if verbose:

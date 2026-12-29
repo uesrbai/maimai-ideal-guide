@@ -1,4 +1,4 @@
-# 开发记录（v3～v17）
+# 开发记录（v3～v18）
 
 [项目首页](../README.md) · [模块说明](../maimai_rectify/README.md) · [交接文档](HANDOFF.md) · **开发记录** · [Agent 使用说明](../AGENTS.md)
 
@@ -17,6 +17,29 @@
 5. 评估：`python evaluate.py out/rectified.mp4 <参考帧号> 5 out/eval.png`
 
 依赖：Python 3.11+、opencv-python（需要 SIFT，4.4 以上自带）、numpy、ffmpeg。
+
+## v19 真机斜拍、防抖（相似变换 + 原片高频）、画面框定位器 / 分析包、多核
+
+- 校准：`wide_ring_prefix` + `scale_prefix` 预校正；`ring_peaks_ordered` 沿环取 16 个候选峰，枚举 8 个的组合，按强度 − 1.5 × 间隔变化挑，编号起点取滚转最小；`calibrate_views` 带 / 不带预校正都试。
+- 防抖：`stabilize.py --model similarity`（默认）在规范半径 0.5 / 1.0 / 1.6 的点上用相似变换近似修正；`--hf klt`（默认）锁定先 0.1 s 平滑，高频用 `shake_metric.measure` 在原片上的共同位移（大于 6 px@1080 不信）。
+  注意：独立指标也是 KLT 共同位移，高频这部分和修正同源，**不再完全独立**；看对比视频确认。
+- 渲染：`render3` 所有取样改 `BORDER_REPLICATE`。
+- 定位器：`maiig mark 视频`；页面 `marker.html`，服务 `marker.py`（127.0.0.1，Range 请求播放；非 H.264 时转代理）。`autoinit.from_marks` 用判定点（按角度 + 整体滚转编号）或内框椭圆。`maiig pack 输出目录` → `maiig_pack_*.zip`。
+- 多核：`parallel.map_ranges(fn, n, args)`（spawn，fork 会死锁）、`dotlock._measure_range` / `_eval_range`、`render3` / `stabilize` 线程池按序写出、`pipeline` 的 `group='render'` 同时跑并平分 `MAIIG_JOBS`。
+- 实测（4 核，IMG_5142）：sdr 15 s、track 325 s、calibrate 41 s、rescue 27 s、lock1 81 s、reloc 247 s、lockS 86 s、lockB 80 s、ringfix 13 s、fuse 12 s、joint 88 s、三种成品同时 560 s；合计 1575 s。
+
+## v18 分段音乐对齐（剪辑过的视频）、开歌时间与开歌前节拍声
+
+用户提供两段真实素材（IMG_5575、IMG_5142：iPhone 竖持斜拍，720×1280，带音轨），并说明：开歌前有节拍声可辅助识别，画面也能直接看出开始；
+有时视频会先截出高光片段、再放完整一遍。
+- `audio_sync.align_segments(video, ref)`：视频音频切成 8 s 小窗（步长 2 s），每窗在参照音频里做归一化互相关，偏移相同的相邻窗合成一段；
+  每段用 3 ms 步长整体精修偏移，再用 1 s 小窗固定偏移从边缘往里扫，找剪辑点。没音乐的部分（选歌、结算）不对。
+- `audio_sync.music_start(x)`：开歌时间 = 第一个前面相对安静、之后持续密集的强起拍；开歌前 3 s 内找等间隔的一串弱节拍（count-in）。
+  IMG_5575：开歌 7.883 s，前面 6 下节拍间隔 0.346 s（≈173 BPM）；IMG_5142：开歌 10.977 s，节拍声被环境声盖住，没找到。
+- 检验（用 IMG_5142 真实录音构造，参照 = 同曲从第 9 s 起）：“高光 15 s + 完整”“完整中间剪掉 10 s”“两段高光 + 完整”三种，
+  每段偏移误差 ≤1 ms，剪辑点误差 0.1～0.7 s。`python audio_sync.py segments 视频 参照` 可直接看结果。
+- compose 的 `media` 视频改用分段对应（`MediaVideo.segments`），段首段尾淡入淡出；分段没找到时退回整体互相关。
+- 画面开始（判定环出现）还没接进对时，目前只用音频。
 
 ## v17 外圈按键不变形、没拍到的区域自动延伸、谱面视频槽位（自动对时）、竖屏
 

@@ -11,6 +11,8 @@
       --only 步骤[,步骤]         只跑这些步骤（见 maiig steps）
   maiig compose 输出目录 [-l 版式] [--chart 视频] [--right 素材] [--preview [帧号]]   对已出好的成品重新做版式合成
   maiig layouts                 列出内置版式
+  maiig mark 视频 [-o 输出目录]   画面框定位器：浏览器里手动标内框 / 外框 / 判定点 / 分区（之后 maiig run 会用它初始化）
+  maiig pack 输出目录 [-o 包.zip] 打包分析包（标注 + 标注帧对照图 + 缩略图 + 日志，不含整段视频），发给开发者改进算法
   maiig steps                   列出全部步骤
   maiig check                   环境检查（Python 依赖、ffmpeg）
   maiig metric 输出目录          对已出的成品跑独立稳定性指标
@@ -72,6 +74,8 @@ def cmd_steps():
 
 
 def cmd_run(a):
+    if getattr(a, 'jobs', 0):
+        os.environ['MAIIG_JOBS'] = str(a.jobs)
     import pipeline as pl
     modes = [m.strip() for m in a.modes.split(',') if m.strip()]
     bad = [m for m in modes if m not in pl.OUTPUTS]
@@ -157,6 +161,7 @@ def main(argv=None):
     r.add_argument('-o', '--out')
     r.add_argument('-m', '--modes', default='stab,cabinet,screen')
     r.add_argument('--force', action='store_true')
+    r.add_argument('-j', '--jobs', type=int, default=0, help='用几个核（默认全部；1 = 不并行）')
     r.add_argument('--only')
     r.add_argument('-l', '--layout')
     r.add_argument('--chart')
@@ -168,6 +173,14 @@ def main(argv=None):
     c.add_argument('--chart', help='左侧槽位：外部谱面示意视频（自动按音频对时）')
     c.add_argument('--right', help='右侧槽位素材（图片或视频）')
     sub.add_parser('layouts', help='列出内置版式')
+    mk = sub.add_parser('mark', help='画面框定位器（浏览器里手动标注）')
+    mk.add_argument('video')
+    mk.add_argument('-o', '--out')
+    mk.add_argument('--port', type=int, default=8765)
+    mk.add_argument('--no-browser', action='store_true')
+    pk = sub.add_parser('pack', help='打包分析包')
+    pk.add_argument('out_dir')
+    pk.add_argument('-o', '--output')
     sub.add_parser('steps', help='列出全部步骤')
     sub.add_parser('check', help='环境检查')
     mt = sub.add_parser('metric', help='对成品跑独立稳定性指标')
@@ -180,6 +193,14 @@ def main(argv=None):
         return cmd_compose(a)
     if a.cmd == 'layouts':
         return cmd_layouts()
+    if a.cmd == 'mark':
+        import marker
+        marker.serve(a.video, a.out or default_out(a.video), a.port, not a.no_browser)
+        return 0
+    if a.cmd == 'pack':
+        import marker
+        marker.pack(a.out_dir, a.output)
+        return 0
     if a.cmd == 'steps':
         return cmd_steps()
     if a.cmd == 'check':

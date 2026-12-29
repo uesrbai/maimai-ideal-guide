@@ -22,4 +22,4 @@ maiig = "maimai_rectify.cli:main"
 packages = ["maimai_rectify"]
 
 [tool.setuptools.package-data]
-maimai_rectify = ["assets/*", "layouts/*", "*.txt", "*.md"]
+maimai_rectify = ["assets/*", "layouts/*", "*.txt", "*.md", "*.html"]

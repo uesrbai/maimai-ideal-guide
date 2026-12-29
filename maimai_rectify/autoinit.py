@@ -247,6 +247,59 @@ def auto_reference(video, samples=30, verbose=True):
     return fi, stars_of(h['Hc']), dict(corr=h['corr'], support=sup, sampled=len(hyps))
 
 
+def from_marks(marks_json):
+    """用画面框定位器的标注初始化：返回 (参考帧号, 8 个判定点源像素, 说明)；没有可用标注返回 None。
+    优先用判定点（>=4 个，按内框椭圆上的角度顺序编号），其次用内框椭圆（判定环，规范半径 1）。"""
+    import json, os
+    if not os.path.exists(marks_json):
+        return None
+    m = json.load(open(marks_json, encoding='utf-8'))
+    best = None
+    for kf in m.get('keyframes', []):
+        inner = kf.get('inner') or {}
+        dots = kf.get('dots') or []
+        score = (len(dots) >= 4) * 10 + (inner.get('ellipse') is not None) * 5 + len(inner.get('points', [])) * 0.1
+        if score > 0 and (best is None or score > best[0]):
+            best = (score, kf)
+    if best is None:
+        return None
+    kf = best[1]
+    inner = kf.get('inner') or {}
+    el = inner.get('ellipse')
+    dots = np.float32(kf.get('dots') or [])
+    if el is None and len(dots) >= 5:
+        (cx, cy), (w, h), ang = cv2.fitEllipse(dots)
+        el = [cx, cy, w / 2, h / 2, ang]
+    if el is None:
+        return None
+    cx, cy, a, b, ang = el
+    t = np.deg2rad(ang)
+    R = np.array([[np.cos(t), -np.sin(t)], [np.sin(t), np.cos(t)]])
+    L = R @ np.diag([a, b]) @ R.T                      # 单位圆 -> 椭圆（对称，不含滚转：机台竖直、手机大致竖拍）
+    Hi = np.eye(3); Hi[:2, :2] = L; Hi[:2, 2] = (cx, cy)
+    Hc = np.linalg.inv(Hi)
+    note = f'用标注初始化：帧 {kf["frame"]}，内框椭圆'
+    if len(dots) >= 4:
+        q = cv2.perspectiveTransform(dots[None], Hc)[0]          # 在内框归一化坐标里按角度给编号
+        ang_d = np.degrees(np.arctan2(q[:, 0], -q[:, 1])) % 360
+        # 透视会让角度不均匀：试一组整体滚转，取编号不重复、离理想角度最近的那个
+        best_idx = None
+        for roll in np.arange(-30, 30.5, 1.0):
+            k = np.round((ang_d - roll - 22.5) / 45).astype(int) % 8
+            if len(set(k.tolist())) < len(k):
+                continue
+            err = np.abs((ang_d - roll - 22.5 - 45 * k + 180) % 360 - 180).max()
+            if best_idx is None or err < best_idx[1]:
+                best_idx = (k, err)
+        idx = best_idx[0] if best_idx is not None else np.zeros(len(dots), int)
+        if best_idx is not None and len(set(idx.tolist())) == len(idx):
+            Hd, _ = cv2.findHomography(dots, STAR[idx] * 1.0, 0)
+            if Hd is not None:
+                Hc = Hd
+                note += f' + {len(dots)} 个判定点'
+    return int(kf['frame']), stars_of(Hc / Hc[2, 2]), note
+
+
 def fmt_points(stars):
     return ';'.join(f'{x:.1f},{y:.1f}' for x, y in stars)
 

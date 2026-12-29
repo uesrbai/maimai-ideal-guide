@@ -14,9 +14,11 @@ Screen centre at the origin, judgement-ring radius = 1, y pointing down; the 8 j
 
 | Script | What it does |
 |---|---|
-| `cli.py` | The `maiig` command: no arguments opens the interactive interface; `run` / `steps` / `check` / `metric` subcommands |
+| `cli.py` | The `maiig` command: no arguments opens the interactive interface; `run` / `steps` / `check` / `metric` / `mark` / `pack` subcommands |
 | `pipeline.py` | One-command pipeline: calls the scripts below in order as subprocesses, caches results in `<output dir>/work/`, resumes where it stopped, falls back when an optional step fails |
 | `tui.py` | Terminal interface (Textual): pick a video, tick outputs, step progress, live log, single steps, layouts and masks, metrics, environment check |
+| `marker.py` + `marker.html` | Frame marker (`maiig mark`): a local web page; hold I / O / D / R and click to mark the inner frame (judgement ring), outer frame (button centres), dots and regions, saved to `marks/marks.json`; `track.py auto` starts from it when present. `maiig pack` builds an analysis pack (comparison images, marks vs algorithm deviation, logs) |
+| `parallel.py` | Multi-core: frame-range chunks in processes (spawn) / thread pools; `MAIIG_JOBS` or `maiig run -j` sets the core count |
 | `compose.py` + `layouts/*.json` | Layout composer: outputs placed on a canvas, focus mask, blurred / dimmed / tinted outside area, custom masks, picture-in-picture (optionally framed), stickers, left/right external media slots (chart video synced by audio); single-frame preview, streamed whole-clip composition |
 
 ## Main pipeline (in call order)

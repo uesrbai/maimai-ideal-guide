@@ -30,6 +30,10 @@ import numpy as np
 FADE = 12          # frames to ease in/out of segments without a lock
 
 
+_t = np.deg2rad(np.arange(0, 360, 30))
+RING_PTS = np.stack([np.sin(_t), -np.cos(_t)], 1)
+
+
 def persp(H, pts):
     p = np.c_[pts, np.ones(len(pts))] @ H.T
     return p[:, :2] / p[:, 2:3]
@@ -53,7 +57,13 @@ def main():
     ap.add_argument('--mode', default='smooth', choices=['smooth', 'tripod'])
     ap.add_argument('--sigma', type=float, default=0.6, help='seconds (smooth mode)')
     ap.add_argument('--zoom', default='auto')
+    ap.add_argument('--model', default='similarity', choices=['similarity', 'homography'],
+                    help='每帧修正用的模型。similarity（默认）：只修平移/旋转/缩放，透视部分不逐帧修——'
+                         '斜拍时画面四角投到屏幕平面很远，锁定里一点点透视噪声会被放大成整帧抖动')
     ap.add_argument('--compare-width', type=int, default=1080)
+    ap.add_argument('--hf', default='klt', choices=['klt', 'lock'],
+                    help='高频（约 0.1 s 以内）的抖动从哪来。klt（默认）：直接从原片里静止特征点的共同运动量出来，'
+                         '锁定只管慢变化（位姿、回正）；lock：全用锁定（锁定的逐帧噪声会原样进成品）')
     ap.add_argument('--no-metric', action='store_true', help='不跑独立稳定性指标（shake_metric.py）')
     a = ap.parse_args()
     os.makedirs(a.out, exist_ok=True)
@@ -91,6 +101,15 @@ def main():
         d[i] = min(d[i], last - i)
     ease = np.clip(d / FADE, 0, 1) * valid
 
+    # hf=klt：修正里用 0.1 s 平滑后的锁定（去掉锁定的逐帧噪声），高频再由原片特征点补上
+    Huse = Hc
+    if a.hf == 'klt':
+        path_lf = smooth_masked(filled, valid, 0.1 * fps)
+        Huse = Hc.copy()
+        for i in np.where(valid)[0]:
+            Hl = cv2.getPerspectiveTransform(corners.astype(np.float32), path_lf[i].reshape(4, 2).astype(np.float32)).astype(float)
+            Huse[i] = Hl / Hl[2, 2]
+
     # correction per frame, as the image of the 4 frame corners (src px -> out px)
     C = []
     for i in range(n):
@@ -98,11 +117,36 @@ def main():
             C.append(np.eye(3)); continue
         Href = cv2.getPerspectiveTransform(corners.astype(np.float32),
                                            target[i].reshape(4, 2).astype(np.float32))
-        M = np.linalg.inv(Href) @ Hc[i]                    # src px -> stabilized px
+        M = np.linalg.inv(Href) @ Huse[i]                  # src px -> stabilized px
+        if a.model == 'similarity':
+            # 在机台附近（规范半径 0.5~1.6 的点）用相似变换近似 M
+            ring = np.concatenate([persp(np.linalg.inv(Huse[i]), RING_PTS * r) for r in (0.5, 1.0, 1.6)])
+            A, _ = cv2.estimateAffinePartial2D(ring.astype(np.float32), persp(M, ring).astype(np.float32), method=cv2.LMEDS)
+            if A is not None:
+                M = np.vstack([A, [0, 0, 1]])
         q = persp(M, corners)
         q = corners + ease[i] * (q - corners)
         C.append(cv2.getPerspectiveTransform(corners.astype(np.float32), q.astype(np.float32)))
     C = np.array(C)
+
+    if a.hf == 'klt':
+        # 锁定只用到 0.1 s 以上的慢变化；更快的抖动用原片里静止特征的共同运动（噪声底 ~0.1 px，锁定逐帧噪声 ~0.5 px）
+        import sys
+        sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+        import shake_metric as sm
+        _, mk = sm.measure(a.video, sigma=0.1)
+        if mk is not None:
+            m, k = mk
+            d = np.full((n, 2), np.nan)
+            fr = m['frame'].astype(int)
+            sel = fr < n
+            d[fr[sel]] = np.c_[m['dx'][sel], m['dy'][sel]] * k * W / 1080.0     # 原片像素
+            lim = 6.0 * W / 1080.0                       # 共同运动太大（切镜、整片遮挡）就不信它
+            ok = np.isfinite(d).all(1) & (ease > 0) & (np.hypot(d[:, 0], d[:, 1]) < lim)
+            for i in np.where(ok)[0]:
+                Tm = np.array([[1, 0, -d[i, 0] * ease[i]], [0, 1, -d[i, 1] * ease[i]], [0, 0, 1.0]])
+                C[i] = Tm @ C[i]
+            print(f'高频来自原片特征点：{ok.sum()}/{n} 帧', flush=True)
 
     # zoom so the moving borders stay outside the picture
     def needed(Mi):
@@ -141,17 +185,36 @@ def main():
     e1 = enc(os.path.join(a.out, 'stabilized.mp4'), W, H)
     e2 = enc(os.path.join(a.out, 'compare.mp4'), cw, ch)
     cap.set(cv2.CAP_PROP_POS_FRAMES, 0)
-    for i in range(n):
-        ok, f = cap.read()
-        if not ok:
-            break
+    half = (cw // 2, ch)
+
+    def render_one(i, f):
         o = cv2.warpPerspective(f, S @ C[i], (W, H), flags=cv2.INTER_LINEAR, borderMode=cv2.BORDER_REFLECT)
-        e1.stdin.write(cv2.cvtColor(o, cv2.COLOR_BGR2RGB).tobytes())
-        half = (cw // 2, ch)
         cmp_ = np.hstack([cv2.resize(f, half, interpolation=cv2.INTER_AREA), cv2.resize(o, half, interpolation=cv2.INTER_AREA)])
-        e2.stdin.write(cv2.cvtColor(cmp_, cv2.COLOR_BGR2RGB).tobytes())
-        if i % 500 == 0:
-            print('frame', i, flush=True)
+        return cv2.cvtColor(o, cv2.COLOR_BGR2RGB).tobytes(), cv2.cvtColor(cmp_, cv2.COLOR_BGR2RGB).tobytes()
+
+    # 逐帧独立：线程池并行，按顺序写出
+    import parallel
+    from concurrent.futures import ThreadPoolExecutor
+    from collections import deque
+    nth = parallel.jobs()
+    with ThreadPoolExecutor(max_workers=nth) as ex:
+        q = deque()
+
+        def flush_one():
+            i_, fut = q.popleft()
+            b1, b2 = fut.result()
+            e1.stdin.write(b1); e2.stdin.write(b2)
+            if i_ % 500 == 0:
+                print('frame', i_, flush=True)
+        for i in range(n):
+            ok, f = cap.read()
+            if not ok:
+                break
+            q.append((i, ex.submit(render_one, i, f)))
+            if len(q) >= 2 * nth:
+                flush_one()
+        while q:
+            flush_one()
     for e in (e1, e2):
         e.stdin.close(); e.wait()
     if not a.no_metric:
@@ -161,9 +224,13 @@ def main():
         import shake_metric as sm
         cmp_path = os.path.join(a.out, 'compare.mp4')
         lines = ['independent metric (shake_metric.py, KLT on static features, px @1080 wide):']
-        for half, label in (('left', 'original  '), ('right', 'stabilized')):
-            st, _ = sm.measure(cmp_path, half=half)
-            lines.append(f'  {label}: ' + sm.fmt(st))
+        from concurrent.futures import ProcessPoolExecutor
+        import multiprocessing as mp
+        with ProcessPoolExecutor(2, mp_context=mp.get_context('spawn')) as ex:   # 左右两半同时测
+            res = [ex.submit(sm.measure, cmp_path, h_) for h_ in ('left', 'right')]
+            for fut, label in zip(res, ('original  ', 'stabilized')):
+                st, _ = fut.result()
+                lines.append(f'  {label}: ' + sm.fmt(st))
         txt = '\n'.join(lines) + '\n'
         print(txt, end='')
         open(os.path.join(a.out, 'stab_report.txt'), 'a').write(txt)

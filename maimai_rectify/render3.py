@@ -19,7 +19,7 @@ writes rectified.mp4, compare.mp4, quality.csv, plate.png
 或设 RELIEF=1 时启用：屏幕 / 黑边 / 按键面按各自高度一次 remap，取代两层拼接 + 径向重排 + EDGE_FIX；
 黑边自动标定（抽帧的单平面中位图上量），逐帧几何对称裁切。RELIEF=0 强制用旧的两层渲染。
 """
-import os, sys, subprocess
+import os, sys, subprocess, time
 import cv2
 import numpy as np
 
@@ -297,7 +297,8 @@ def main():
         if RELIEF is not None and 'R' in RELIEF:
             G = np.linalg.inv(Hcan[i])
             mx, my = RELIEF['R'].maps(G, RELIEF['w'][i], RELIEF['rc'][i])
-            out = cv2.remap(fr, mx, my, flags, borderMode=cv2.BORDER_CONSTANT).astype(np.float32)
+            # 画面外复制边缘像素（不用黑色）：插值核碰到原片边界时不会把黑色带进来（成品里那条细黑线）
+            out = cv2.remap(fr, mx, my, flags, borderMode=cv2.BORDER_REPLICATE).astype(np.float32)
             if not need_mask:
                 return out, None, None
             hh, ww = src_shape
@@ -305,16 +306,16 @@ def main():
             _, ds = seen_mask(A @ Hcan[i], src_shape, W, Hh)
             return out, inside, ds
         Hs = A @ Hcan[i]
-        rs = cv2.warpPerspective(fr, Hs, (W, Hh), flags=flags).astype(np.float32)
+        rs = cv2.warpPerspective(fr, Hs, (W, Hh), flags=flags, borderMode=cv2.BORDER_REPLICATE).astype(np.float32)
         ms, ds = seen_mask(Hs, src_shape, W, Hh) if need_mask else (None, None)
         if Hcan_b is None:
             return rs, ms, ds
         Hb = A @ Hcan_b[i]
         if ANCHOR:
             mx, my = anchored_maps(i)
-            rb = cv2.remap(fr, mx, my, flags, borderMode=cv2.BORDER_CONSTANT).astype(np.float32)
+            rb = cv2.remap(fr, mx, my, flags, borderMode=cv2.BORDER_REPLICATE).astype(np.float32)
         else:
-            rb = cv2.warpPerspective(fr, Hb, (W, Hh), flags=flags).astype(np.float32)
+            rb = cv2.warpPerspective(fr, Hb, (W, Hh), flags=flags, borderMode=cv2.BORDER_REPLICATE).astype(np.float32)
         out = rs * (1 - wb) + rb * wb
         if not need_mask:
             return out, None, None
@@ -497,10 +498,14 @@ def main():
         from edgecrop import EdgeFix
         EF = EdgeFix(dict(np.load(os.environ['EDGE_FIX'])), view, W, Hh)
         print('edge fix:', os.environ['EDGE_FIX'], flush=True)
+    # 亮度增益用的“最近一个有增益的帧”：先算好，这样每帧可以独立渲染（多线程）
+    last_g_arr = np.zeros(n, int)
     for i in range(n):
-        okf, fr = cap.read()
-        if not okf:
-            break
+        if far[i] <= HOLD_MAX and cw[i] > 0:
+            last_g = i
+        last_g_arr[i] = last_g
+
+    def render_one(i, fr):
         if far[i] > HOLD_MAX:
             # cannot place the cabinet: show the whole original frame instead of a placeholder
             rect = fit_frame(fr, W, Hh).astype(np.uint8)
@@ -508,9 +513,7 @@ def main():
             cv2.putText(left, f'{i}  original', (10, 30), 0, 0.8, (60, 60, 255), 2)
         else:
             rect, m, dens = warp_layers(fr, i, cv2.INTER_LANCZOS4)
-            if cw[i] > 0:
-                last_g = i
-            rect *= gain(i if cw[i] > 0 else last_g)
+            rect *= gain(i if cw[i] > 0 else last_g_arr[i])
             amt = np.clip(0.9 * (1.0 - dens), 0.0, 0.7)[..., None]
             rect = rect + amt * (rect - cv2.GaussianBlur(rect, (0, 0), 1.6))
             if view == 'screen_only':
@@ -540,10 +543,34 @@ def main():
                 cv2.polylines(left, [bx.astype(np.int32)], True, (255, 255, 255), 2)
             left = cv2.resize(left, (lw, Hh), interpolation=cv2.INTER_AREA)
             cv2.putText(left, f'{i}  {names[status[i]]}', (10, 30), 0, 0.8, col[status[i]], 2)
-        e1.stdin.write(rect.tobytes())
-        e2.stdin.write(np.hstack([left, rect]).tobytes())
-        if i % 500 == 0:
-            print('render', i, flush=True)
+        return rect, left
+
+    # 逐帧渲染互不依赖：线程池并行（OpenCV / numpy 的重运算会释放 GIL），按帧号顺序写出
+    import parallel
+    from concurrent.futures import ThreadPoolExecutor
+    from collections import deque
+    nth = parallel.jobs()
+    t_r = time.time()
+    with ThreadPoolExecutor(max_workers=nth) as ex:
+        q = deque()
+
+        def flush_one():
+            i_, fut = q.popleft()
+            rect, left = fut.result()
+            e1.stdin.write(rect.tobytes())
+            e2.stdin.write(np.hstack([left, rect]).tobytes())
+            if i_ % 500 == 0:
+                print('render', i_, flush=True)
+        for i in range(n):
+            okf, fr = cap.read()
+            if not okf:
+                break
+            q.append((i, ex.submit(render_one, i, fr)))
+            if len(q) >= 2 * nth:
+                flush_one()
+        while q:
+            flush_one()
+    print(f'rendered in {time.time() - t_r:.0f}s ({nth} threads)', flush=True)
     for e in (e1, e2):
         e.stdin.close(); e.wait()
     print('done')

@@ -16,12 +16,13 @@ usage: python dotlock.py sdr_video.mp4 track2.npz out.npz [--eval] [--init earli
 writes out.npz with Hcan (canonical poses) + status/far, and prints the dot
 offsets before and (with --eval) after locking.
 """
-import os, sys
+import os, sys, time
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import cv2
 import numpy as np
 from scipy.optimize import least_squares
 import render3 as r3
+import parallel
 
 S = 720
 RO = S / 2.4                       # ring radius in the 'screen' view of width S
@@ -378,12 +379,91 @@ def stats(name, off, sc, live):
     mo = np.array([off[i][good[i]].mean(0) if good[i].sum() >= 3 else [np.nan, np.nan] for i in range(len(off))])
     jump = np.linalg.norm(np.diff(mo, axis=0), axis=1)
     pf, jp = per_frame[np.isfinite(per_frame)], jump[np.isfinite(jump)]
+    if len(pf) == 0 or len(jp) == 0:                  # 一个判定点都没找到（规范坐标偏太多 / 全是选歌结算）：不统计，照常往下走
+        print(f'{name}: no judgement dots found in any frame', flush=True)
+        return per_frame
     print(f'{name}: dots seen per frame {good.sum(1)[live].mean():.1f}/8 | '
           f'worst-dot offset px p50 {np.percentile(pf,50):.2f} p95 {np.percentile(pf,95):.2f} '
           f'p99 {np.percentile(pf,99):.2f} max {pf.max():.2f} | '
           f'frame-to-frame shake p50 {np.percentile(jp,50):.2f} p95 {np.percentile(jp,95):.2f} '
           f'p99 {np.percentile(jp,99):.2f} max {jp.max():.2f}  (px of a {S} view)', flush=True)
     return per_frame
+
+
+def _eval_range(start, end, video, Hcan, Hnew, JW, live, A, tpls, btpls):
+    """--eval 的逐帧复测（锁定前后），处理 [start, end)。"""
+    m = end - start
+    off1 = np.full((m, 8, 2), np.nan, np.float32); sc1 = np.zeros((m, 8), np.float32)
+    offb0 = np.full((m, 8, 2), np.nan, np.float32); scb0 = np.zeros((m, 8), np.float32)
+    offb1 = np.full((m, 8, 2), np.nan, np.float32); scb1 = np.zeros((m, 8), np.float32)
+    for i, fr in parallel.read_range(video, start, end):
+        j = i - start
+        if live[i]:
+            pos, sc = find_dots(gray_view(fr, A @ Hnew[i]), tpls)
+            off1[j], sc1[j] = pos - EXP, sc
+            fg = cv2.cvtColor(fr, cv2.COLOR_BGR2GRAY)
+            for Hm, ob_, sb_ in ((Hcan[i], offb0, scb0), (Hnew[i], offb1, scb1)):
+                bp, bs = find_buttons(button_view(fg, Hm if JW is None else key_layer(Hm, JW[i])), btpls)
+                ob_[j], sb_[j] = bp - BEXP_B, np.where(bs > B_MIN, 0.99, 0)
+    return off1, sc1, offb0, scb0, offb1, scb1
+
+
+def _measure_range(start, end, video, Hcan, JW, live, A, tpls, btpls, buttons_only):
+    """锁定的逐帧测量（帧与帧互不依赖），处理 [start, end) 这一段。parallel.map_ranges 会把整段切开并行跑。"""
+    global BUTTONS_ONLY
+    BUTTONS_ONLY = buttons_only
+    m = end - start
+    off0 = np.full((m, 8, 2), np.nan, np.float32)
+    sc0 = np.zeros((m, 8), np.float32)
+    disp = np.full((m, 4, 2), np.nan, np.float32)
+    used = np.zeros(m, int)
+    disp_edge = np.full((m, 4, 2), np.nan, np.float32)
+    nbtn = np.zeros(m, int)
+    for i, fr in parallel.read_range(video, start, end):
+        j = i - start
+        if not live[i]:
+            continue
+        fg = cv2.cvtColor(fr, cv2.COLOR_BGR2GRAY)
+        if JW is not None:
+            Hc1, u, pos, sc, bsc = joint_step(fg, Hcan[i], JW[i], A, tpls, btpls)
+            Hc2, u2, _, _, _ = joint_step(fg, Hc1, JW[i], A, tpls, btpls)     # 第二轮
+            if u2 >= u:
+                Hc1, u = Hc2, u2
+            off0[j], sc0[j] = pos - EXP, sc
+            nbtn[j] = (bsc > B_MIN).sum()
+            if u > 0:
+                C = A @ Hc1 @ np.linalg.inv(Hcan[i]) @ np.linalg.inv(A)
+                disp[j] = cv2.perspectiveTransform(ANCH_PX[None], C.astype(np.float32))[0] - ANCH_PX
+                used[j] = min(u, 8)
+            if u < 4:
+                Ce = edge_correction(fr, Hcan[i], A)
+                if Ce is not None:
+                    disp_edge[j] = cv2.perspectiveTransform(ANCH_PX[None], Ce)[0] - ANCH_PX
+            if i % 1000 == 0:
+                print('measure', i, flush=True)
+            continue
+        pos16, w16, exp16, sc, pos, bsc, v16 = measure16(fg, Hcan[i], A, tpls, btpls)
+        off0[j], sc0[j] = pos - EXP, sc
+        nbtn[j] = (bsc > B_MIN).sum()
+        C, u = correction_reg(pos16, w16, exp16, v16)
+        if C is not None:
+            # second round from the corrected view: large errors converge
+            Hci = np.linalg.inv(A) @ C @ A @ Hcan[i]
+            pos2, w2, exp2, _, _, _, v2 = measure16(fg, Hci, A, tpls, btpls)
+            C2, u2 = correction_reg(pos2, w2, exp2, v2)
+            if C2 is not None and u2 >= u:
+                C, u = C2 @ C, u2
+            disp[j] = cv2.perspectiveTransform(ANCH_PX[None], C)[0] - ANCH_PX
+            used[j] = u
+        if u < 4 and not BUTTONS_ONLY:
+            # maybe a menu / result screen: measure the round display edge too;
+            # whether to use it is decided per segment below
+            Ce = edge_correction(fr, Hcan[i], A)
+            if Ce is not None:
+                disp_edge[j] = cv2.perspectiveTransform(ANCH_PX[None], Ce)[0] - ANCH_PX
+        if i % 1000 == 0:
+            print('measure', i, flush=True)
+    return off0, sc0, disp, used, disp_edge, nbtn
 
 
 def main():
@@ -413,11 +493,12 @@ def main():
     patches = [[] for _ in range(8)]
     bpatches = [[] for _ in range(8)]
     cap = cv2.VideoCapture(video)
-    for i in range(n):
+    for i in sorted(pick):                          # 只读需要的帧（跳帧是逐帧精确的）
+        cap.set(cv2.CAP_PROP_POS_FRAMES, int(i))
         okf, fr = cap.read()
         if not okf:
             break
-        if i in pick:
+        if True:
             g = gray_view(fr, A @ Hcan[i])
             for k in range(8):
                 cx, cy = int(round(EXP[k, 0])), int(round(EXP[k, 1]))
@@ -435,61 +516,18 @@ def main():
     mont = np.hstack([cv2.resize(t, (87, 87), interpolation=cv2.INTER_NEAREST) for t in tpls])
     cv2.imwrite(out.replace('.npz', '_templates.png'), np.clip(mont, 0, 255).astype(np.uint8))
 
-    # pass: measure, correct
+    # pass: measure, correct（逐帧独立，多核并行）
     off0 = np.full((n, 8, 2), np.nan, np.float32)
     sc0 = np.zeros((n, 8), np.float32)
     disp = np.full((n, 4, 2), np.nan, np.float32)    # correction at the 4 anchors
     used = np.zeros(n, int)
     disp_edge = np.full((n, 4, 2), np.nan, np.float32)
     nbtn = np.zeros(n, int)
-    n_wide = [0]
-    cap = cv2.VideoCapture(video)
-    for i in range(n):
-        okf, fr = cap.read()
-        if not okf:
-            break
-        if not live[i]:
-            continue
-        fg = cv2.cvtColor(fr, cv2.COLOR_BGR2GRAY)
-        if JW is not None:
-            Hc1, u, pos, sc, bsc = joint_step(fg, Hcan[i], JW[i], A, tpls, btpls)
-            Hc2, u2, _, _, _ = joint_step(fg, Hc1, JW[i], A, tpls, btpls)     # 第二轮
-            if u2 >= u:
-                Hc1, u = Hc2, u2
-            off0[i], sc0[i] = pos - EXP, sc
-            nbtn[i] = (bsc > B_MIN).sum()
-            if u > 0:
-                C = A @ Hc1 @ np.linalg.inv(Hcan[i]) @ np.linalg.inv(A)
-                disp[i] = cv2.perspectiveTransform(ANCH_PX[None], C.astype(np.float32))[0] - ANCH_PX
-                used[i] = min(u, 8)
-            if u < 4:
-                Ce = edge_correction(fr, Hcan[i], A)
-                if Ce is not None:
-                    disp_edge[i] = cv2.perspectiveTransform(ANCH_PX[None], Ce)[0] - ANCH_PX
-            if i % 1000 == 0:
-                print('measure', i, flush=True)
-            continue
-        pos16, w16, exp16, sc, pos, bsc, v16 = measure16(fg, Hcan[i], A, tpls, btpls)
-        off0[i], sc0[i] = pos - EXP, sc
-        nbtn[i] = (bsc > B_MIN).sum()
-        C, u = correction_reg(pos16, w16, exp16, v16)
-        if C is not None:
-            # second round from the corrected view: large errors converge
-            Hci = np.linalg.inv(A) @ C @ A @ Hcan[i]
-            pos2, w2, exp2, _, _, _, v2 = measure16(fg, Hci, A, tpls, btpls)
-            C2, u2 = correction_reg(pos2, w2, exp2, v2)
-            if C2 is not None and u2 >= u:
-                C, u = C2 @ C, u2
-            disp[i] = cv2.perspectiveTransform(ANCH_PX[None], C)[0] - ANCH_PX
-            used[i] = u
-        if u < 4 and not BUTTONS_ONLY:
-            # maybe a menu / result screen: measure the round display edge too;
-            # whether to use it is decided per segment below
-            Ce = edge_correction(fr, Hcan[i], A)
-            if Ce is not None:
-                disp_edge[i] = cv2.perspectiveTransform(ANCH_PX[None], Ce)[0] - ANCH_PX
-        if i % 1000 == 0:
-            print('measure', i, flush=True)
+    t_meas = time.time()
+    res = parallel.map_ranges(_measure_range, n, (video, np.asarray(Hcan), JW, live, A, tpls, btpls, BUTTONS_ONLY))
+    for s0, e0, r in res:
+        off0[s0:e0], sc0[s0:e0], disp[s0:e0], used[s0:e0], disp_edge[s0:e0], nbtn[s0:e0] = r
+    print(f'measured {n} frames in {time.time() - t_meas:.0f}s ({len(res)} processes)', flush=True)
     stats('before lock', off0, sc0, live)
     print(f'buttons found per live frame {nbtn[live].mean():.1f}/8', flush=True)
 
@@ -535,18 +573,9 @@ def main():
         sc1 = np.zeros((n, 8), np.float32)
         offb0 = np.full((n, 8, 2), np.nan, np.float32); scb0 = np.zeros((n, 8), np.float32)
         offb1 = np.full((n, 8, 2), np.nan, np.float32); scb1 = np.zeros((n, 8), np.float32)
-        cap = cv2.VideoCapture(video)
-        for i in range(n):
-            okf, fr = cap.read()
-            if not okf:
-                break
-            if live[i]:
-                pos, sc = find_dots(gray_view(fr, A @ Hnew[i]), tpls)
-                off1[i], sc1[i] = pos - EXP, sc
-                fg = cv2.cvtColor(fr, cv2.COLOR_BGR2GRAY)
-                for Hm, ob_, sb_ in ((Hcan[i], offb0, scb0), (Hnew[i], offb1, scb1)):
-                    bp, bs = find_buttons(button_view(fg, Hm if JW is None else key_layer(Hm, JW[i])), btpls)
-                    ob_[i], sb_[i] = bp - BEXP_B, np.where(bs > B_MIN, 0.99, 0)
+        res = parallel.map_ranges(_eval_range, n, (video, np.asarray(Hcan), np.asarray(Hnew), JW, live, A, tpls, btpls))
+        for s0, e0, r in res:
+            off1[s0:e0], sc1[s0:e0], offb0[s0:e0], scb0[s0:e0], offb1[s0:e0], scb1[s0:e0] = r
         pf = stats('after lock ', off1, sc1, live)
         stats('buttons before', offb0, scb0, live)
         stats('buttons after ', offb1, scb1, live)

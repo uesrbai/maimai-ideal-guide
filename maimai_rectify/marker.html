@@ -1,0 +1,284 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>maiig 画面框定位器</title>
+<style>
+  :root { --bg:#14121c; --panel:#1e1b2b; --text:#e9e6f5; --muted:#9a95b3; --inner:#38e1ff; --outer:#ffa63d; --dot:#ffe14d; --region:#ff5fd2; }
+  * { box-sizing: border-box; }
+  body { margin:0; background:var(--bg); color:var(--text); font:14px/1.5 -apple-system,"PingFang SC","Microsoft YaHei",sans-serif; display:flex; height:100vh; overflow:hidden; }
+  #stage { flex:1; display:flex; flex-direction:column; min-width:0; }
+  #view { flex:1; position:relative; display:flex; align-items:center; justify-content:center; background:#000; overflow:hidden; }
+  #wrap { position:relative; }
+  video { display:block; }
+  canvas { position:absolute; left:0; top:0; cursor:crosshair; }
+  #bar { padding:8px 12px; background:var(--panel); display:flex; gap:10px; align-items:center; }
+  #bar input[type=range] { flex:1; }
+  button { background:#2d2944; color:var(--text); border:1px solid #433d63; border-radius:6px; padding:5px 10px; cursor:pointer; }
+  button:hover { background:#3a3557; }
+  #side { width:330px; background:var(--panel); padding:12px; overflow:auto; border-left:1px solid #2d2944; }
+  h1 { font-size:16px; margin:0 0 8px; }
+  h2 { font-size:13px; color:var(--muted); margin:14px 0 6px; font-weight:600; }
+  table { border-collapse:collapse; width:100%; font-size:12.5px; }
+  td { padding:3px 4px; vertical-align:top; }
+  kbd { background:#2d2944; border:1px solid #4a4370; border-bottom-width:2px; border-radius:4px; padding:0 5px; font-size:12px; }
+  .sw { display:inline-block; width:10px; height:10px; border-radius:2px; margin-right:4px; vertical-align:middle; }
+  #kfs div { padding:4px 6px; border-radius:5px; cursor:pointer; display:flex; justify-content:space-between; }
+  #kfs div:hover, #kfs div.cur { background:#2d2944; }
+  #status { color:var(--muted); font-size:12px; min-height:18px; }
+  #mode { position:absolute; left:10px; top:10px; background:rgba(20,18,28,.8); padding:4px 10px; border-radius:6px; font-size:13px; pointer-events:none; }
+  .muted { color:var(--muted); }
+</style>
+</head>
+<body>
+<div id="stage">
+  <div id="view">
+    <div id="wrap"><video id="v" src="/video" preload="auto" playsinline muted></video><canvas id="c"></canvas></div>
+    <div id="mode">按住 I / O / D / R 再点鼠标左键</div>
+  </div>
+  <div id="bar">
+    <button id="play">播放 ␣</button>
+    <span id="tc" class="muted">0.00 s · 帧 0</span>
+    <input id="seek" type="range" min="0" max="1000" value="0">
+    <button id="save">保存 ⌘S</button>
+  </div>
+</div>
+<div id="side">
+  <h1>画面框定位器</h1>
+  <div class="muted" id="vname"></div>
+  <h2>标注（按住键 + 鼠标左键）</h2>
+  <table>
+    <tr><td><kbd>I</kbd>+点</td><td><span class="sw" style="background:var(--inner)"></span><b>内框</b>：判定环上的点（≥5 点自动拟合椭圆）。每帧只有一个</td></tr>
+    <tr><td><kbd>O</kbd>+点</td><td><span class="sw" style="background:var(--outer)"></span><b>外框</b>：按键圈——点在按键中心（不是外面的光圈），任意顺序，最多 8 个，≥5 个自动拟合。每帧只有一个</td></tr>
+    <tr><td><kbd>D</kbd>+点</td><td><span class="sw" style="background:var(--dot)"></span>判定点（可选，最精确，任意顺序，最多 8 个）</td></tr>
+    <tr><td><kbd>R</kbd>+点</td><td><span class="sw" style="background:var(--region)"></span>自定义分区：按住 R 连续点多边形顶点，松开 R 结束并起名</td></tr>
+  </table>
+  <h2>删除 / 撤销</h2>
+  <table>
+    <tr><td><kbd>I</kbd>+<kbd>Delete</kbd></td><td>删内框</td></tr>
+    <tr><td><kbd>O</kbd>+<kbd>Delete</kbd></td><td>删外框</td></tr>
+    <tr><td><kbd>D</kbd>+<kbd>Delete</kbd></td><td>删判定点</td></tr>
+    <tr><td><kbd>R</kbd>+<kbd>Delete</kbd></td><td>删最后一个分区</td></tr>
+    <tr><td><kbd>Z</kbd></td><td>撤销上一个点</td></tr>
+  </table>
+  <h2>播放</h2>
+  <table>
+    <tr><td><kbd>空格</kbd></td><td>播放 / 暂停</td></tr>
+    <tr><td><kbd>←</kbd> <kbd>→</kbd></td><td>上一帧 / 下一帧（<kbd>Shift</kbd> 跳 1 秒）</td></tr>
+  </table>
+  <p class="muted" style="font-size:12px">建议：挑 2～5 个画面清楚、手没挡住判定环的时刻，各标一次内框和外框；选歌 / 结算画面也可以标。标注自动保存。</p>
+  <h2>已标关键帧</h2>
+  <div id="kfs" class="muted">还没有</div>
+  <h2>状态</h2>
+  <div id="status"></div>
+</div>
+<script>
+const v = document.getElementById('v'), c = document.getElementById('c'), ctx = c.getContext('2d');
+const seek = document.getElementById('seek'), tc = document.getElementById('tc'), st = document.getElementById('status');
+let info = {fps: 29.97, frames: 0, play_w: 1, play_h: 1};
+let kfs = {};                 // frame -> {inner:{points,ellipse}, outer:{...}, dots:[], regions:[{name,points}]}
+let held = new Set();
+let openRegion = null;        // 正在画的分区
+let history = [];             // 撤销栈：[frame, kind]
+let saveTimer = null;
+
+const frameNow = () => Math.floor(v.currentTime * info.fps + 1e-3);   // 第 i 帧显示在 [i/fps, (i+1)/fps)
+const kf = (f, create) => { if (!kfs[f] && create) kfs[f] = {dots: [], regions: []}; return kfs[f]; };
+
+async function init() {
+  info = await (await fetch('/info')).json();
+  document.getElementById('vname').textContent = `${info.video} · ${info.width}×${info.height} · ${info.fps.toFixed(2)} fps · ${info.frames} 帧`;
+  const m = await (await fetch('/marks')).json();
+  for (const k of (m.keyframes || [])) {
+    kfs[k.frame] = {inner: k.inner, outer: k.outer, dots: k.dots || [], regions: k.regions || []};
+    for (const key of ['inner', 'outer']) if (kfs[k.frame][key]) await refit(k.frame, key);
+  }
+  renderList(); layout(); draw();
+}
+
+function layout() {
+  // 按窗口等比缩放（竖屏视频也完整放进来），画布和视频一样大
+  const V = document.getElementById('view').getBoundingClientRect();
+  const s = Math.min(V.width / info.play_w, V.height / info.play_h);
+  const w = Math.max(1, Math.floor(info.play_w * s)), h = Math.max(1, Math.floor(info.play_h * s));
+  v.style.width = w + 'px'; v.style.height = h + 'px';
+  c.width = w; c.height = h; c.style.width = w + 'px'; c.style.height = h + 'px';
+  draw();
+}
+new ResizeObserver(layout).observe(document.getElementById('view'));
+v.addEventListener('loadedmetadata', () => { seek.max = Math.max(1, info.frames - 1); layout(); });
+
+// 视频像素 <-> 画布像素
+const sx = () => c.width / info.play_w, sy = () => c.height / info.play_h;
+const toVid = (e) => { const r = c.getBoundingClientRect(); return [(e.clientX - r.left) / sx(), (e.clientY - r.top) / sy()]; };
+
+function draw() {
+  ctx.clearRect(0, 0, c.width, c.height);
+  const k = kfs[frameNow()];
+  if (!k) return;
+  const P = (p) => [p[0] * sx(), p[1] * sy()];
+  const pts = (arr, col, r) => { ctx.fillStyle = col; for (const p of arr) { const q = P(p); ctx.beginPath(); ctx.arc(q[0], q[1], r, 0, 7); ctx.fill(); } };
+  for (const [key, col] of [['inner', '#38e1ff'], ['outer', '#ffa63d']]) {
+    const o = k[key]; if (!o) continue;
+    pts(o.points, col, 3.5);
+    if (o.ellipse) {
+      const [cx, cy, a, b, ang] = o.ellipse;
+      ctx.strokeStyle = col; ctx.lineWidth = 2; ctx.beginPath();
+      ctx.ellipse(cx * sx(), cy * sy(), a * sx(), b * sy(), ang * Math.PI / 180, 0, 2 * Math.PI); ctx.stroke();
+    }
+  }
+  pts(k.dots, '#ffe14d', 5);
+  ctx.font = '12px sans-serif';
+  k.dots.forEach((p, i) => { const q = P(p); ctx.fillStyle = '#ffe14d'; ctx.fillText(String(i + 1), q[0] + 7, q[1] - 6); });
+  const regs = k.regions.concat(openRegion && openRegion.frame === frameNow() ? [openRegion] : []);
+  for (const rg of regs) {
+    if (!rg.points.length) continue;
+    ctx.strokeStyle = '#ff5fd2'; ctx.fillStyle = 'rgba(255,95,210,.15)'; ctx.lineWidth = 2; ctx.beginPath();
+    rg.points.forEach((p, i) => { const q = P(p); i ? ctx.lineTo(q[0], q[1]) : ctx.moveTo(q[0], q[1]); });
+    if (rg !== openRegion) ctx.closePath();
+    ctx.fill(); ctx.stroke();
+    const q = P(rg.points[0]); ctx.fillStyle = '#ff5fd2'; ctx.fillText(rg.name || '（画区中）', q[0] + 6, q[1] - 6);
+  }
+}
+
+async function refit(f, key) {
+  const o = kfs[f] && kfs[f][key]; if (!o) return;
+  if (o.points.length < 5) { o.ellipse = null; return; }
+  const r = await (await fetch('/fit', {method: 'POST', body: JSON.stringify({points: o.points})})).json();
+  o.ellipse = r.ellipse;
+}
+
+function modeText() {
+  const m = held.has('i') ? '内框' : held.has('o') ? '外框' : held.has('d') ? '判定点' : held.has('r') ? '分区' : null;
+  document.getElementById('mode').textContent = m ? `当前：${m}（点鼠标左键加点；按 Delete 删除）` : '按住 I / O / D / R 再点鼠标左键';
+}
+
+c.addEventListener('mousedown', async (e) => {
+  if (e.button !== 0) return;
+  const kind = ['i', 'o', 'd', 'r'].find(k => held.has(k));
+  if (!kind) { st.textContent = '先按住 I（内框）/ O（外框）/ D（判定点）/ R（分区），再点鼠标左键'; return; }
+  if (!v.paused) v.pause();
+  const f = frameNow(), p = toVid(e), k = kf(f, true);
+  if (kind === 'i' || kind === 'o') {
+    const key = kind === 'i' ? 'inner' : 'outer';
+    if (!k[key]) k[key] = {points: []};          // 每帧只有一个内框 / 外框：再点就是往同一个框上加点
+    if (key === 'outer' && k[key].points.length >= 8) { st.textContent = '外框（按键）最多 8 个点'; return; }
+    k[key].points.push(p); history.push([f, key]);
+    await refit(f, key);
+  } else if (kind === 'd') {
+    if (k.dots.length >= 8) { st.textContent = '判定点最多 8 个'; return; }
+    k.dots.push(p); history.push([f, 'dots']);
+  } else {
+    if (!openRegion || openRegion.frame !== f) openRegion = {frame: f, name: '', points: []};
+    openRegion.points.push(p); history.push([f, 'open']);
+  }
+  changed(); draw();
+});
+
+function closeRegion() {
+  if (!openRegion) return;
+  if (openRegion.points.length >= 3) {
+    const name = prompt('这个分区叫什么？（例如：副屏、手臂常挡、侧面板）', `分区${(kf(openRegion.frame, true).regions.length + 1)}`);
+    if (name !== null) {
+      kf(openRegion.frame, true).regions.push({name: name || '分区', points: openRegion.points});
+      history = history.filter(h => !(h[0] === openRegion.frame && h[1] === 'open'));
+      history.push([openRegion.frame, 'region']);      // 画完的分区：Z 整个撤掉
+    }
+  } else st.textContent = '分区至少要 3 个点，已取消';
+  openRegion = null; changed(); draw();
+}
+
+window.addEventListener('keydown', async (e) => {
+  const key = e.key.toLowerCase();
+  if ((e.metaKey || e.ctrlKey) && key === 's') { e.preventDefault(); save(); return; }
+  if (['i', 'o', 'd', 'r'].includes(key)) { held.add(key); modeText(); return; }
+  if (key === 'delete' || key === 'backspace') {
+    e.preventDefault();
+    const f = frameNow(), k = kfs[f];
+    if (!k) return;
+    if (held.has('i')) { delete k.inner; st.textContent = '已删除内框'; }
+    else if (held.has('o')) { delete k.outer; st.textContent = '已删除外框'; }
+    else if (held.has('d')) { k.dots = []; st.textContent = '已删除判定点'; }
+    else if (held.has('r')) { if (openRegion) openRegion = null; else k.regions.pop(); st.textContent = '已删除分区'; }
+    else { st.textContent = '删除要和 I / O / D / R 一起按'; return; }
+    cleanup(f); changed(); draw(); return;
+  }
+  if (key === 'z' && !e.metaKey && !e.ctrlKey) { undo(); return; }
+  if (key === ' ') { e.preventDefault(); v.paused ? v.play() : v.pause(); return; }
+  if (key === 'arrowleft' || key === 'arrowright') {
+    e.preventDefault(); v.pause();
+    const step = (e.shiftKey ? info.fps : 1) * (key === 'arrowleft' ? -1 : 1);
+    goto(frameNow() + step);
+  }
+});
+window.addEventListener('keyup', (e) => {
+  const key = e.key.toLowerCase();
+  if (['i', 'o', 'd', 'r'].includes(key)) { held.delete(key); modeText(); if (key === 'r') closeRegion(); }
+});
+window.addEventListener('blur', () => { held.clear(); modeText(); });
+
+async function undo() {
+  const h = history.pop(); if (!h) return;
+  const [f, what] = h, k = kfs[f];
+  if (what === 'open') { if (openRegion) { openRegion.points.pop(); if (!openRegion.points.length) openRegion = null; } }
+  else if (k) {
+    if (what === 'dots') k.dots.pop();
+    else if (what === 'region') k.regions.pop();
+    else if (k[what]) { k[what].points.pop(); if (!k[what].points.length) delete k[what]; else await refit(f, what); }
+    cleanup(f);
+  }
+  goto(f); changed(); draw();
+}
+
+function cleanup(f) {
+  const k = kfs[f];
+  if (k && !k.inner && !k.outer && !k.dots.length && !k.regions.length) delete kfs[f];
+}
+
+function goto(f) {
+  f = Math.max(0, Math.min(info.frames - 1, f));
+  v.currentTime = (f + 0.5) / info.fps;          // 落在帧中间，避免取到相邻帧
+}
+v.addEventListener('timeupdate', tick); v.addEventListener('seeked', tick);
+function tick() {
+  const f = frameNow();
+  tc.textContent = `${v.currentTime.toFixed(2)} s · 帧 ${f}`;
+  if (document.activeElement !== seek) seek.value = f;
+  document.querySelectorAll('#kfs div').forEach(d => d.classList.toggle('cur', +d.dataset.f === f));
+  draw();
+}
+if ('requestVideoFrameCallback' in v) { const cb = () => { tick(); v.requestVideoFrameCallback(cb); }; v.requestVideoFrameCallback(cb); }
+seek.addEventListener('input', () => { v.pause(); goto(+seek.value); });
+document.getElementById('play').onclick = () => v.paused ? v.play() : v.pause();
+document.getElementById('save').onclick = () => save();
+
+function renderList() {
+  const box = document.getElementById('kfs');
+  const fs = Object.keys(kfs).map(Number).sort((a, b) => a - b);
+  if (!fs.length) { box.textContent = '还没有'; box.className = 'muted'; return; }
+  box.className = ''; box.innerHTML = '';
+  for (const f of fs) {
+    const k = kfs[f], tags = [];
+    if (k.inner) tags.push(`内框${k.inner.points.length}点`);
+    if (k.outer) tags.push(`外框${k.outer.points.length}点`);
+    if (k.dots.length) tags.push(`判定点${k.dots.length}`);
+    if (k.regions.length) tags.push(`分区${k.regions.length}`);
+    const d = document.createElement('div'); d.dataset.f = f;
+    d.innerHTML = `<span>${(f / info.fps).toFixed(2)} s（帧 ${f}）</span><span class="muted">${tags.join(' · ')}</span>`;
+    d.onclick = () => { v.pause(); goto(f); };
+    box.appendChild(d);
+  }
+}
+
+function changed() { renderList(); clearTimeout(saveTimer); saveTimer = setTimeout(save, 700); st.textContent = '有改动，稍后自动保存…'; }
+async function save() {
+  const out = {keyframes: Object.keys(kfs).map(Number).sort((a, b) => a - b).map(f => ({frame: f, ...kfs[f]}))};
+  try {
+    const r = await (await fetch('/marks', {method: 'POST', body: JSON.stringify(out)})).json();
+    st.textContent = `已保存 ${r.keyframes} 个关键帧 → ${r.path}`;
+  } catch (err) { st.textContent = '保存失败：' + err; }
+}
+init();
+</script>
+</body>
+</html>

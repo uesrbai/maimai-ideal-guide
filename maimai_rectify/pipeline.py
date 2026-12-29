@@ -43,8 +43,9 @@ def expand_modes(modes, layout=None):
 
 
 class Step:
-    def __init__(self, key, title, outputs, inputs, cmd, optional_fail=False):
+    def __init__(self, key, title, outputs, inputs, cmd, optional_fail=False, group=None):
         self.key, self.title = key, title
+        self.group = group                # 同一 group 的相邻步骤互不依赖，同时跑
         self.outputs, self.inputs = outputs, inputs
         self.cmd = cmd                    # callable(ctx) -> list[str] 或 python 函数（返回 None）
         self.optional_fail = optional_fail
@@ -86,7 +87,8 @@ def build_steps(video, out_dir, modes=('stab', 'cabinet', 'screen'), view_w=720,
     sdr = w('sdr.mp4')
     steps = [
         Step('sdr', '转换视频（HDR→SDR、恒定帧率）', [sdr], [video], lambda: sdr_cmd(video, sdr)),
-        Step('track', '自动找机台并跟踪', [w('track.npz')], [sdr],
+        Step('track', '自动找机台并跟踪', [w('track.npz')], [sdr] + ([os.path.join(out_dir, 'marks', 'marks.json')]
+             if os.path.exists(os.path.join(out_dir, 'marks', 'marks.json')) else []),
              lambda: [PY, _s('track.py'), sdr, 'auto', w('track.npz')]),
         Step('calibrate', '精确校准 8 个判定点', [w('track_cal.npz'), w('track_cal_template.png')], [w('track.npz')],
              lambda: [PY, _s('calibrate.py'), sdr, w('track.npz'), w('track_cal.npz'), '--debug', w('calibrate.jpg')],
@@ -114,17 +116,17 @@ def build_steps(video, out_dir, modes=('stab', 'cabinet', 'screen'), view_w=720,
     o = lambda *p: os.path.join(out_dir, *p)
     if 'stab' in modes:
         steps.append(Step('stab', '出片：防抖版', [o('stab', 'stabilized.mp4'), o('stab', 'compare.mp4')], [w('lockJ.npz')],
-                          lambda: [PY, _s('stabilize.py'), sdr, w('lockJ.npz'), o('stab')]))
+                          lambda: [PY, _s('stabilize.py'), sdr, w('lockJ.npz'), o('stab')], group='render'))
     if 'cabinet' in modes:
         steps.append(Step('cabinet', '出片：回正机台版', [o('cabinet', 'rectified.mp4'), o('cabinet', 'compare.mp4')],
                           [w('lockJ.npz'), w('lockJB.npz')],
                           lambda: [PY, _s('render3.py'), sdr, w('track2.npz'), o('cabinet'), 'cabinet', str(view_w),
-                                   w('lockJ.npz'), w('lockJB.npz')]))
+                                   w('lockJ.npz'), w('lockJB.npz')], group='render'))
     if 'screen' in modes:
         steps.append(Step('screen', '出片：纯屏幕版', [o('screen', 'rectified.mp4'), o('screen', 'compare.mp4')],
                           [w('lockJ.npz'), w('lockJB.npz')],
                           lambda: [PY, _s('render3.py'), sdr, w('track2.npz'), o('screen'), 'screen_only', str(view_w),
-                                   w('lockJ.npz'), w('lockJB.npz')]))
+                                   w('lockJ.npz'), w('lockJB.npz')], group='render'))
     if 'compose' in modes:
         import compose as cp
         lay = layout or 'landscape_blur'
@@ -199,28 +201,42 @@ def run(video, out_dir, modes=('stab', 'cabinet', 'screen'), force=False, only=N
         log(f'找不到视频：{video}')
         return False, {}
     os.makedirs(os.path.join(out_dir, 'work'), exist_ok=True)
+    logf = open(os.path.join(out_dir, 'work', 'run.log'), 'a', encoding='utf-8')
+    logf.write(f'\n===== {time.strftime("%Y-%m-%d %H:%M:%S")} maiig run {video} modes={list(modes)} =====\n')
+    user_log = log
+    import threading
+    _lk = threading.Lock()
+
+    def log(s):
+        with _lk:                       # 几步同时跑时日志不要串行
+            logf.write(s + '\n'); logf.flush()
+            user_log(s)
     modes = expand_modes(modes, layout)
     steps = build_steps(video, out_dir, modes, view_w, layout, media)
     on_step = on_step or (lambda *a: None)
     t_all = time.time()
     state = dict(video=video, modes=list(modes), started=time.strftime('%Y-%m-%d %H:%M:%S'), steps={})
-    for st in steps:
-        if only and st.key not in only:
-            continue
+    import parallel
+    J = parallel.jobs()
+    log(f'[并行] 用 {J} 个核（maiig run -j N 可改）')
+
+    def do(st, nshare=1, tag=''):
+        """跑一步，返回 'done' / 'skip' / 'fallback' / 'fail'。nshare：同时在跑的步骤数（平分核数）。"""
+        lg = (lambda s: log(f'{tag}{s}')) if tag else log
         if not force and not only and up_to_date(st):
             on_step(st.key, 'skip', '已完成，跳过')
             log(f'[跳过] {st.title}（已有结果）')
-            state['steps'][st.key] = 'skip'
-            continue
+            return 'skip'
         missing = [p for p in st.inputs if not os.path.exists(p)]
         if missing:
             on_step(st.key, 'fail', '缺少上一步的结果')
             log(f'[失败] {st.title}：缺少 {", ".join(os.path.basename(m) for m in missing)}，请先跑前面的步骤')
-            return False, {}
+            return 'fail'
         on_step(st.key, 'run', '')
         log(f'[开始] {st.title}')
         t0 = time.time()
-        rc = run_cmd(st.cmd(), log, proc_holder=proc_holder)
+        env = dict(os.environ, MAIIG_JOBS=str(max(1, J // nshare)))
+        rc = run_cmd(st.cmd(), lg, env=env, proc_holder=proc_holder)
         dt = time.time() - t0
         ok = rc == 0 and all(os.path.exists(p) for p in st.outputs)
         if not ok and st.optional_fail:
@@ -228,17 +244,35 @@ def run(video, out_dir, modes=('stab', 'cabinet', 'screen'), force=False, only=N
             if msg:
                 log(f'[退路] {msg}')
                 on_step(st.key, 'fallback', msg)
-                state['steps'][st.key] = 'fallback'
-                continue
+                return 'fallback'
         if not ok:
             on_step(st.key, 'fail', f'退出码 {rc}')
             log(f'[失败] {st.title}（退出码 {rc}，{dt:.0f}s）')
-            state['steps'][st.key] = 'fail'
-            json.dump(state, open(os.path.join(out_dir, 'work', 'state.json'), 'w'), ensure_ascii=False, indent=1)
-            return False, {}
+            return 'fail'
         on_step(st.key, 'done', f'{dt:.0f}s')
         log(f'[完成] {st.title}（{dt:.0f}s）')
-        state['steps'][st.key] = 'done'
+        return 'done'
+
+    todo = [st for st in steps if not only or st.key in only]
+    i = 0
+    while i < len(todo):
+        st = todo[i]
+        batch = [st]
+        while st.group and i + len(batch) < len(todo) and todo[i + len(batch)].group == st.group:
+            batch.append(todo[i + len(batch)])
+        if len(batch) == 1:
+            res = {st.key: do(st)}
+        else:                                   # 互不依赖的出片步骤：同时跑，平分核数
+            from concurrent.futures import ThreadPoolExecutor
+            run_n = sum(1 for b in batch if force or only or not up_to_date(b))
+            with ThreadPoolExecutor(len(batch)) as ex:
+                futs = {b.key: ex.submit(do, b, max(1, run_n), f'[{b.key}] ') for b in batch}
+                res = {k: f.result() for k, f in futs.items()}
+        state['steps'].update(res)
+        if 'fail' in res.values():
+            json.dump(state, open(os.path.join(out_dir, 'work', 'state.json'), 'w'), ensure_ascii=False, indent=1)
+            return False, {}
+        i += len(batch)
     state['seconds'] = round(time.time() - t_all)
     json.dump(state, open(os.path.join(out_dir, 'work', 'state.json'), 'w'), ensure_ascii=False, indent=1)
     results = {}

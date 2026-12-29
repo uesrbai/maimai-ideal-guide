@@ -44,7 +44,7 @@ After that the `maiig` command works in any terminal. Without pipx you can use `
 
 - Requires Python 3.10+ and ffmpeg: macOS `brew install ffmpeg`; Windows: download from ffmpeg.org and add it to PATH; Linux `sudo apt install ffmpeg`.
 - Run `maiig check` to check the environment.
-- No GPU needed. Measured on a 4-core CPU, producing all three outputs takes about 20× the video length (4 minutes for an 11-second video).
+- No GPU needed; all CPU cores are used by default. Measured on 4 cores, all three outputs take about 11× the video length (26 minutes for a 2.4-minute real clip); more cores are faster (tracking and a few other steps are serial, so the gain levels off).
 
 ## Quick start
 
@@ -62,8 +62,32 @@ Or run everything with one command (for scripts and agents):
 maiig run IMG_5980.mov                       # all three outputs by default, into ./maiig_out/IMG_5980
 maiig run IMG_5980.mov -m stab -o out        # stabilized version only
 maiig metric ./maiig_out/IMG_5980            # independent stability metric on the outputs
+maiig run IMG_5980.mov -j 8                  # number of CPU cores to use (default: all)
 maiig --help
 ```
+
+### Frame marker and analysis pack
+
+If automatic cabinet detection fails, or you want a more accurate start, mark it by hand:
+
+```bash
+maiig mark IMG_5980.mov                      # opens in your browser (local only, no network)
+```
+
+- Hold `I` and left-click: **inner frame** (points on the judgement ring, an ellipse is fitted from 5+); hold `O`: **outer frame** (the button ring: click the centres of the 8 buttons, not the outer light ring);
+  hold `D`: judgement dots (most accurate, optional); hold `R` and click: a custom region (named when you release R). One inner and one outer frame per frame.
+- Delete: `I` / `O` / `D` / `R` + `Delete`; undo: `Z`; space plays, arrow keys step frames. Marks are saved automatically to `<output>/marks/marks.json`.
+- The next `maiig run` starts from the marks instead of detecting the cabinet automatically.
+
+To send feedback to the developers:
+
+```bash
+maiig pack ./maiig_out/IMG_5980              # marks + per-mark comparison images + contact sheet + logs (no full video)
+```
+
+Each marked frame gets a "your marks vs the algorithm" image; `summary.json` lists the deviation after mapping your marks to the front view (centre offset, roundness).
+The images are frames from your video: look at them before sending. The "Run" page of the interactive UI has buttons for both.
+
 
 ### Layouts and masks
 
@@ -76,7 +100,9 @@ maiig compose ./maiig_out/IMG_5980 -l chart_landscape --chart chart.mp4 --right 
 maiig run IMG_5980.mov -m stab --chart chart.mp4 -l chart_portrait                                     # or in the same run (portrait)
 ```
 
-- **Chart preview video** (`--chart`, left slot): an external video, aligned to the timeline automatically by audio (beat cross-correlation with the gameplay video's music); outside the chart video's time range the window fades out. The offset and its confidence are printed; if it is off, set `offset` in the layout by hand.
+- **Chart preview video** (`--chart`, left slot): an external video, aligned to the timeline automatically by audio (beat cross-correlation with the gameplay video's music); outside the chart video's time range the window fades out.
+  Alignment is **piecewise**: in edited videos (a highlight clip first and then the full play, or a cut in the middle) each piece is matched on its own, and parts without music (song select, results) are skipped.
+  The music start of both sides and the count-in beats before it are detected and printed for checking. If it is off, set `offset` in the layout by hand.
 - **Right-side media** (`--right`): an image or a video (videos are synced the same way); without it the layout default applies (nothing).
 - Both slots exist in the landscape `chart_landscape` and portrait `chart_portrait` layouts; without a chart video the left slot shows the screen-only picture-in-picture.
 - The outside area and background are only blurred by default, not dimmed; areas the camera never saw are extended from the surrounding picture instead of being a dark patch.
@@ -165,8 +191,10 @@ Done and validated on offline data (training-set frames, pseudo-videos, simulati
 | `maiig` command and interface | One command runs all steps and outputs on a pseudo-video; resumes where it stopped; works from a clean install |
 | Layout composer | 6 built-in layouts (landscape / portrait) + custom masks / framed picture-in-picture / stickers; external chart video synced by audio automatically (9 ms error on a synthetic test); single-frame preview under 1 s, whole-clip 1080p at about 10 frames/s |
 | Outer buttons deformed | The automatic pipeline now corrects the key-ring offset (ringfix); on the pseudo-video the offset went from 0.13 to 0.006 ring radii |
+| Real oblique video (IMG_5142) | All three outputs on the full clip; stabilized high-frequency shake p95 0.42 → 0.25 px (independent metric); about 26 minutes on 4 cores for a 2.4-minute clip |
+| Multi-core | Locking, rendering and stabilization run frame-parallel, bit-identical to single-core; about 1.8× faster end to end on 4 cores |
 
-**Not done yet**: full-length acceptance of the new modules on the original clips; a note (tap/hold/star) detector for positioning aid; global stabilization for segments where the screen cannot be locked; dynamic zoom; lens undistortion for action cameras; real 360° footage.
+**Not done yet**: full-length acceptance on original clips other than IMG_5142 (IMG_5575 not run yet); a note (tap/hold/star) detector for positioning aid; global stabilization for segments where the screen cannot be locked; dynamic zoom; lens undistortion for action cameras; real 360° footage.
 
 ## Conventions
 

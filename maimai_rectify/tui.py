@@ -44,7 +44,7 @@ HELP = """\
 3. 勾选要出的成品，点 **开始**。
 4. 等步骤表格全部变成 ✓，点 **打开输出目录** 看成品。
 
-处理时间大约是视频时长的 20 倍（4 核 CPU 实测：11 秒视频 4 分钟，三种成品全出），只出一种会快一些。
+处理时间：默认用全部 CPU 核，4 核实测三种成品全出约为视频时长的 11 倍（2.4 分钟视频 26 分钟），核越多越快；只出一种会快一些。
 中途可以点 **停止**；下次再点开始，已经完成的步骤会自动跳过（断点续跑）。
 
 ## 其他
@@ -182,6 +182,8 @@ class MaiigApp(App):
                         yield Button('开始', variant='success', id='start')
                         yield Button('停止', variant='error', id='stop', disabled=True)
                         yield Button('打开输出目录', id='open')
+                        yield Button('画面框定位器', id='marker')
+                        yield Button('打包分析包', id='pack')
                     yield Static('', id='status')
                     yield DataTable(id='steps', cursor_type='none', zebra_stripes=True)
                     yield RichLog(id='log', wrap=True, markup=False, max_lines=5000)
@@ -466,6 +468,32 @@ class MaiigApp(App):
         d = self.out_dir()
         if not open_path(d):
             self.notify(f'输出目录还不存在：{d}', severity='warning')
+
+    @on(Button.Pressed, '#marker')
+    def open_marker(self):
+        v = self.video()
+        if not v or not os.path.exists(v):
+            self.notify('先填视频路径', severity='warning'); return
+        import marker
+        if getattr(self, '_marker_srv', None) is not None:
+            self._marker_srv[0].shutdown()
+        try:
+            self._marker_srv = marker.serve(v, self.out_dir(), open_browser=True, log=self.log_line, block=False)
+        except Exception as e:
+            self.notify(f'定位器启动失败：{e}', severity='error'); return
+        self.log_line('[定位器] 浏览器里按住 I / O / D / R 再点鼠标左键标注；标完回来点“开始”，会用标注初始化')
+
+    @on(Button.Pressed, '#pack')
+    def make_pack(self):
+        d = self.out_dir()
+        if not os.path.isdir(d):
+            self.notify(f'输出目录还不存在：{d}', severity='warning'); return
+        import marker
+        try:
+            p = marker.pack(d, video=self.video() or None, log=self.log_line)
+            self.notify(f'分析包：{p}')
+        except Exception as e:
+            self.notify(f'打包失败：{e}', severity='error')
 
     @on(Button.Pressed, '#env-refresh')
     def _env(self):

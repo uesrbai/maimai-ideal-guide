@@ -43,6 +43,9 @@
 
 - `cv2.getPerspectiveTransform` 用 float32：在 `least_squares` 里数值求导时小步长被精度吃掉，求解器一步不动。用 float64 的 4 点解（`jointlock.persp64`、`dotlock.persp64`）。
 - NumPy 2 的 `np.cross` 不再支持 2 维向量，要手写叉积。
+- 多进程一律用 spawn（`parallel.map_ranges`）：fork 之后 OpenCV 的线程池会死锁（实测 worker 全部卡在 0% CPU）。worker 函数要放模块顶层。
+- 并行改动要和单核结果逐位比对（锁定 `npz` 全字段、成品逐帧）。跟踪（`track.py`）的结果依赖预测路径，分段并行和串行不一致，默认不并行。
+- 斜拍时防抖不能逐帧套整张单应：画面四角投到屏幕平面很远，锁定里一点透视噪声会放大成整帧抖动。现在用相似变换 + 高频取自原片特征点（`stabilize.py --model/--hf`）。
 - 训练集里的按键标注等于屏幕层投影，不含视差；视差要从 `data/` 的锁定取（`tools/frame_poses.py`，帧号可对上）。
 - `data/*/edgefix.npz` 是在两层拼接后的成品上量的；按高度渲染的标定要在单平面中位图上重新量（`relief.measure_lip_curve`）。
 - IMG_4861 的按键层锁定没做过视差修正，视差约为 0，用它估的黑边高度没有物理意义。

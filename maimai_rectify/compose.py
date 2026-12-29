@@ -183,33 +183,85 @@ def shape_alpha(w, h, shape, cx, cy, rx, ry, feather, corner=0.15):
 # ---------------------------------------------------------------- 外部素材（视频按音频对时）
 
 def audio_offset(main_av, media, cache_dir, log=print):
-    """素材第 0 秒在主视频的第几秒（audio_sync 的鼓点互相关）。结果缓存在 cache_dir。"""
+    """素材和主视频的时间对应（audio_sync 分段对齐）。返回 dict(segments=[{start,end,shift}], confidence, ...)：
+    主视频时间 t（start<=t<end）对应素材时间 t+shift。剪辑过的视频（先放高光再放完整）会有多段。结果缓存在 cache_dir。"""
     import audio_sync as asy
-    st = os.stat(media)
-    key = f'{os.path.basename(media)}_{st.st_size}_{int(st.st_mtime)}'
+    st, sm = os.stat(media), os.stat(main_av)
+    key = f'v2_{os.path.basename(media)}_{st.st_size}_{int(st.st_mtime)}_{sm.st_size}'
     cache = os.path.join(cache_dir, 'sync_cache.json')
     data = json.load(open(cache, encoding='utf-8')) if os.path.exists(cache) else {}
     if key in data:
         return data[key]
-    log(f'对时：{os.path.basename(media)} 和主视频的音频做互相关…')
+    log(f'对时：{os.path.basename(media)} 和主视频的音频做分段互相关…')
     try:
-        r = asy.find_offset(asy.load(main_av), asy.load(media))
+        va, mu = asy.load(main_av), asy.load(media)
+        segs = asy.align_segments(va, mu)
+        if segs:
+            best = max(s['corr'] for s in segs)
+            r = dict(segments=segs, confidence='high' if best > 0.5 else 'medium' if best > 0.35 else 'low')
+        else:                                        # 分段没找到：退回整体互相关
+            g = asy.find_offset(va, mu)
+            conf = 'high' if g['peak_ratio'] > 1.5 else 'medium' if g['peak_ratio'] > 1.2 else 'low'
+            r = dict(segments=[dict(start=-1e9, end=1e9, shift=-g['offset_s'], corr=g['peak'])], confidence=conf, whole=g)
+        ms_main, ms_media = asy.music_start(va), asy.music_start(mu)
+        r['music_start'] = dict(main=ms_main['start'], media=ms_media['start'],
+                                main_count_in=len(ms_main['count_in']), media_count_in=len(ms_media['count_in']))
     except Exception as e:
         log(f'对时失败（{e}），按从头对齐处理')
-        return dict(offset_s=0.0, confidence='failed')
-    r['confidence'] = 'high' if r['peak_ratio'] > 1.5 else 'medium' if r['peak_ratio'] > 1.2 else 'low'
-    log(f'对时结果：素材第 0 秒在主视频 {r["offset_s"]:+.3f} 秒，可信度 {r["confidence"]}（峰值比 {r["peak_ratio"]:.2f}）')
+        return dict(segments=[dict(start=-1e9, end=1e9, shift=0.0, corr=0)], confidence='failed')
+    for s in r['segments']:
+        if s['start'] > -1e8:
+            log(f'  主视频 {s["start"]:.2f}~{s["end"]:.2f} s  ->  素材 {s["start"] + s["shift"]:.2f}~{s["end"] + s["shift"]:.2f} s')
+        else:
+            log(f'  整体：素材时间 = 主视频时间 {s["shift"]:+.3f} s')
+    ms = r.get('music_start', {})
+    if ms.get('main') is not None and ms.get('media') is not None:
+        log(f'  开歌时间（音频）：主视频 {ms["main"]:.2f} s，素材 {ms["media"]:.2f} s（开歌前节拍 {ms["main_count_in"]} / {ms["media_count_in"]} 下）')
+    spans = gameplay_spans(os.path.dirname(cache_dir))
+    if spans:
+        r['gameplay_spans'] = spans
+        log('  画面上的打歌段（判定环可见）：' + '，'.join(f'{a:.1f}~{b:.1f} s' for a, b in spans))
+    log(f'  可信度 {r["confidence"]}')
     os.makedirs(cache_dir, exist_ok=True)
     data[key] = r
     json.dump(data, open(cache, 'w', encoding='utf-8'), ensure_ascii=False, indent=1)
     return r
 
 
+def gameplay_spans(out_dir, fps=29.97, min_dots=3, min_len_s=3.0, gap_s=2.0):
+    """画面上的打歌段：锁定时连续能看到 >= min_dots 个判定点的时段（选歌、结算没有判定环）。
+    返回 [(开始秒, 结束秒)]；没有锁定结果时返回 []。"""
+    p = os.path.join(out_dir, 'work', 'lockA.npz')
+    if not os.path.exists(p):
+        return []
+    L = np.load(p)
+    if 'score_before' not in L.files:
+        return []
+    seen = (L['score_before'] > 0.65).sum(1) >= min_dots
+    # 小空档（手挡住几帧）填上
+    from scipy.ndimage import binary_closing
+    seen = binary_closing(seen, np.ones(int(gap_s * fps) | 1, bool))
+    spans, i, n = [], 0, len(seen)
+    while i < n:
+        if seen[i]:
+            j = i
+            while j < n and seen[j]:
+                j += 1
+            if (j - i) / fps >= min_len_s:
+                spans.append((i / fps, j / fps))
+            i = j
+        else:
+            i += 1
+    return spans
+
+
 class MediaVideo:
     """按主视频时间取外部视频的帧；素材时间线外返回 None。顺序读取时只往前 grab（流式）。"""
     FADE_S = 0.3
 
-    def __init__(self, path, offset):
+    def __init__(self, path, offset, segments=None):
+        """offset：素材第 0 秒在主视频第几秒（整体对齐）；segments：分段对应（优先）。"""
+        self.segments = segments or [dict(start=-1e9, end=1e9, shift=-float(offset))]
         self.cap = cv2.VideoCapture(path)
         self.fps = self.cap.get(cv2.CAP_PROP_FPS) or 30.0
         self.n = int(self.cap.get(cv2.CAP_PROP_FRAME_COUNT))
@@ -219,7 +271,11 @@ class MediaVideo:
         self.w = int(self.cap.get(cv2.CAP_PROP_FRAME_WIDTH)); self.h = int(self.cap.get(cv2.CAP_PROP_FRAME_HEIGHT))
 
     def get(self, t):
-        tm = t - self.offset
+        seg = next((s for s in self.segments if s['start'] <= t < s['end']), None)
+        if seg is None:
+            return None, 0.0
+        tm = t + seg['shift']
+        edge = min(t - seg['start'], seg['end'] - t)    # 段首段尾淡入淡出
         idx = int(round(tm * self.fps))
         if idx < 0 or idx >= self.n:
             return None, 0.0
@@ -235,7 +291,7 @@ class MediaVideo:
             if ok:
                 self.last = fr
         dur = self.n / self.fps
-        fade = min(1.0, tm / self.FADE_S, (dur - tm) / self.FADE_S)
+        fade = min(1.0, tm / self.FADE_S, (dur - tm) / self.FADE_S, edge / self.FADE_S)
         return self.last, max(0.0, fade)
 
 
@@ -384,8 +440,8 @@ class Composer:
                 main_av = os.path.join(out_dir, 'work', 'sdr.mp4')
                 if os.path.exists(main_av):
                     info = audio_offset(main_av, path, os.path.join(out_dir, 'compose'), log)
-                    off = info['offset_s']
-            src = MediaVideo(path, off or 0.0)
+                    off = 0.0                        # 分段对应在 info['segments'] 里
+            src = MediaVideo(path, off or 0.0, None if ov.get('offset') is not None or not info else info.get('segments'))
             ah, aw = src.h, src.w
         else:
             im = cv2.imread(path, cv2.IMREAD_UNCHANGED)
@@ -609,8 +665,9 @@ def compose(out_dir, layout_spec=None, log=print, out_name='composed.mp4', with_
     json.dump(L, open(os.path.join(d, 'layout_used.json'), 'w', encoding='utf-8'), ensure_ascii=False, indent=1)
     for ov in C.overlays:
         if ov['kind'] == 'media' and ov['video']:
-            log(f'素材 {os.path.basename(ov["path"])}：第 0 秒对齐到主视频 {ov["offset"]:+.3f} 秒'
-                + (f'（自动对时，可信度 {ov["sync"]["confidence"]}）' if ov.get('sync') else '（手动 / 从头对齐）'))
+            segs = ov['src'].segments
+            log(f'素材 {os.path.basename(ov["path"])}：' + (f'{len(segs)} 段对应（自动对时，可信度 {ov["sync"]["confidence"]}）'
+                if ov.get('sync') else f'第 0 秒对齐到主视频 {ov["offset"]:+.3f} 秒（手动 / 从头对齐）'))
     original = original or os.path.join(out_dir, 'work', 'sdr.mp4')
     audio = original if os.path.exists(original) else layer_path(out_dir, C.main)
 
