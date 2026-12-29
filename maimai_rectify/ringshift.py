@@ -10,6 +10,10 @@ key face, LED tip, cabinet glow) rather than one bright blob.
 
 usage: python ringshift.py measure render_cabinet.mp4 [polar_debug.jpg]
        python ringshift.py fix render_cabinet.mp4 button_lock.npz out.npz
+       python ringshift.py auto source_video.mp4 button_lock.npz out.npz [--rounds 2]
+  auto：不用先出片。直接从原视频抽帧，按按键层锁定投到 cabinet 正视图取中位图来量，量完修正、再量，
+        迭代 --rounds 轮（自动流水线用）。按键模板来自屏幕层视图，斜拍视差会被“烤”进按键层锁定，
+        不修正的话键环偏心、外圈按键变形。
 """
 import os, sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -62,8 +66,63 @@ def measure(path):
     return med, c, R, sol
 
 
+def key_median(video, Hcan, k=90, W=720):
+    """按键层锁定 -> cabinet 正视图中位图（流式读原视频，只留抽到的帧）。"""
+    import render3 as r3
+    A, W, Hh = r3.view_matrix(r3.VIEWS['cabinet'], W)
+    ok = np.array([np.isfinite(h).all() for h in Hcan])
+    idx = np.where(ok)[0]
+    if len(idx) == 0:
+        return None
+    pick = set(idx[np.linspace(len(idx) * 0.05, len(idx) * 0.95 - 1, min(k, len(idx))).astype(int)].tolist())
+    cap = cv2.VideoCapture(video)
+    st = []
+    for i in range(max(pick) + 1):
+        if not cap.grab():
+            break
+        if i in pick:
+            _, f = cap.retrieve()
+            st.append(cv2.warpPerspective(f, A @ Hcan[i], (W, Hh)))
+    return np.median(np.array(st), 0).astype(np.uint8)
+
+
+def measure_med(med):
+    P, c, R = profiles(med)
+    delta, sc = shifts(P)
+    sol, res, keep = fit(delta, sc)
+    return sol, keep
+
+
+def auto(video, lock_in, lock_out, rounds=2):
+    L = dict(np.load(lock_in))
+    H = np.array(L['Hcan'], float)
+    total = np.zeros(2)
+    for r in range(rounds):
+        med = key_median(video, H)
+        if med is None:
+            print('no locked frames'); break
+        sol, keep = measure_med(med)
+        dx, dy = float(sol[0]), float(sol[1])
+        print(f'round {r + 1}: key ring centre offset dx {dx:+.3f} dy {dy:+.3f} ring radii (keys used {int(keep.sum())}/8)', flush=True)
+        if keep.sum() < 5:
+            print('  too few keys measured, stop'); break
+        T = np.array([[1, 0, -dx], [0, 1, -dy], [0, 0, 1.0]])
+        H = np.array([T @ h for h in H])
+        total += [dx, dy]
+        if np.hypot(dx, dy) < 0.004:
+            break
+    L['Hcan'] = H
+    L['ringshift'] = total
+    np.savez(lock_out, **L)
+    print(f'total shift dx {total[0]:+.3f} dy {total[1]:+.3f} -> {lock_out}')
+
+
 if __name__ == '__main__':
     cmd, a = sys.argv[1], sys.argv[2:]
+    if cmd == 'auto':
+        rounds = int(a[a.index('--rounds') + 1]) if '--rounds' in a else 2
+        auto(a[0], a[1], a[2], rounds)
+        sys.exit(0)
     med, c, R, sol = measure(a[0])
     if cmd == 'fix':
         dx, dy = sol[0], sol[1]

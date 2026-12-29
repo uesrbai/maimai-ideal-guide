@@ -20,6 +20,7 @@ A **stabilization** and **front-view rectification** tool for maimai DX gameplay
 | Stabilized (recommended default) | Keeps the camera's viewpoint, removes hand shake only | `stabilize.py` |
 | Front-view cabinet | Facing the cabinet: screen + 8 buttons + cabinet body | `render3.py … cabinet` |
 | Screen only | Just the round screen, front-on, aligned to the 8 judgement dots (for chart/judgement recognition) | `render3.py … screen_only` |
+| Composed layout | Places the outputs above on a landscape / portrait canvas: sharp inside the focus area, blurred / dimmed / tinted outside it (nothing is cropped), with custom masks, picture-in-picture and stickers | `compose.py` |
 
 Helper tools: automatic sync of external music (`audio_sync.py`), simai chart parsing and overlay (`chart.py`), editor project export (AE / Premiere / DaVinci Resolve / Final Cut / CapCut, `export_editors.py`), automatic YOLO training-set export (`export_yolo.py`).
 
@@ -63,6 +64,24 @@ maiig run IMG_5980.mov -m stab -o out        # stabilized version only
 maiig metric ./maiig_out/IMG_5980            # independent stability metric on the outputs
 maiig --help
 ```
+
+### Layouts and masks
+
+Lays out outputs that are already rendered, without re-running the locks or renders:
+
+```bash
+maiig layouts                                                  # built-in layouts (landscape / portrait / picture-in-picture / chart slots …)
+maiig compose ./maiig_out/IMG_5980 -l chart_landscape --chart chart.mp4 --right jacket.png --preview   # preview one frame first
+maiig compose ./maiig_out/IMG_5980 -l chart_landscape --chart chart.mp4 --right jacket.png             # compose the whole clip (with comparison video)
+maiig run IMG_5980.mov -m stab --chart chart.mp4 -l chart_portrait                                     # or in the same run (portrait)
+```
+
+- **Chart preview video** (`--chart`, left slot): an external video, aligned to the timeline automatically by audio (beat cross-correlation with the gameplay video's music); outside the chart video's time range the window fades out. The offset and its confidence are printed; if it is off, set `offset` in the layout by hand.
+- **Right-side media** (`--right`): an image or a video (videos are synced the same way); without it the layout default applies (nothing).
+- Both slots exist in the landscape `chart_landscape` and portrait `chart_portrait` layouts; without a chart video the left slot shows the screen-only picture-in-picture.
+- The outside area and background are only blurred by default, not dimmed; areas the camera never saw are extended from the surrounding picture instead of being a dark patch.
+
+To customize, copy a JSON from `maimai_rectify/layouts/` or [docs/layout_example/](docs/layout_example/) and edit it. You can change the canvas size, main layer, focus shape and size, feathering, the outside treatment (blur / dim / desaturate / tint, or a solid colour or image), use your own mask PNG (white = focus), and add picture-in-picture with a frame image and PNG stickers. The fields are documented at the top of `compose.py`. The "版式与蒙版" (layout and mask) page of the interactive interface edits these settings with a preview.
 
 The outputs are in the `stab/`, `cabinet/` and `screen/` folders of the output directory, each with the result and a side-by-side `compare.mp4`.
 
@@ -111,6 +130,7 @@ python tools/compare_render.py <YOLO dataset dir> IMG_5980 cmp.jpg          # sa
 | [Dev log](docs/dev_log_README.md) (Chinese) | Commands and approach of each prototype version (v3–v14) |
 | [Original design](docs/original_design.md) (Chinese) | The overall plan from early December (module split, milestones); the handoff notes take precedence |
 | [Comparison images](docs/images/) | Before/after screenshots of the key problems |
+| [Layout example](docs/layout_example/) | A custom layout JSON with mask, frame and sticker images to start from |
 | [Agent usage guide](AGENTS.md) (Chinese) | For LLMs / agents operating this tool for a user: installing, producing outputs; understanding and every action need the user's approval first |
 | [Development guide](CLAUDE.md) (Chinese) | For developers / AI changing this project's code: conventions, validation, known pitfalls |
 
@@ -119,6 +139,7 @@ python tools/compare_render.py <YOLO dataset dir> IMG_5980 cmp.jpg          # sa
 ```
 maimai_rectify/   main pipeline and tools (each script's docstring has its usage)
   cli.py / pipeline.py / tui.py   the maiig command: one-command pipeline, terminal interface
+  compose.py / layouts/           layout composer: canvas, focus mask, outside treatment, picture-in-picture, stickers
   autoinit.py / calibrate.py      auto-initialization (coarse pose + median-view calibration)
   track.py / rescue.py / relocalize.py
   dotlock.py / jointlock.py       8-dot lock, joint inner/outer lock
@@ -141,7 +162,9 @@ Done and validated on offline data (training-set frames, pseudo-videos, simulati
 | Independent stability metric | Within 6% of ground truth on synthetic shake; noise floor 0.09 px |
 | Joint inner/outer lock | In simulation with hidden judgement dots, screen error p95 10.1 → 2.9 px; relative jitter between the two layers is gone |
 | Rendering by height | As clean as the old two-layer + edgecrop, no seam, automatic lip calibration, per-frame symmetric crop |
-| `maiig` command and interface | One command runs all 13 steps and three outputs on a pseudo-video; resumes where it stopped; works from a clean install |
+| `maiig` command and interface | One command runs all steps and outputs on a pseudo-video; resumes where it stopped; works from a clean install |
+| Layout composer | 6 built-in layouts (landscape / portrait) + custom masks / framed picture-in-picture / stickers; external chart video synced by audio automatically (9 ms error on a synthetic test); single-frame preview under 1 s, whole-clip 1080p at about 10 frames/s |
+| Outer buttons deformed | The automatic pipeline now corrects the key-ring offset (ringfix); on the pseudo-video the offset went from 0.13 to 0.006 ring radii |
 
 **Not done yet**: full-length acceptance of the new modules on the original clips; a note (tap/hold/star) detector for positioning aid; global stabilization for segments where the screen cannot be locked; dynamic zoom; lens undistortion for action cameras; real 360° footage.
 

@@ -1,0 +1,27 @@
+{
+ "_说明": "竖屏 9:16：回正机台占满宽度，上下用放大模糊的画面填满，焦点外轻微模糊",
+ "canvas": {
+  "width": 1080,
+  "height": 1920
+ },
+ "background": {
+  "type": "blur",
+  "blur": 0.03,
+  "dim": 1.0
+ },
+ "main": {
+  "layer": "cabinet",
+  "fit": "width",
+  "edge_feather": 0.02
+ },
+ "focus": {
+  "shape": "circle",
+  "radius": 2.2,
+  "feather": 0.3,
+  "outside": {
+   "blur": 0.006,
+   "dim": 1.0,
+   "desaturate": 0.0
+  }
+ }
+}

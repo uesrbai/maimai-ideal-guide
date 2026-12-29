@@ -1,0 +1,26 @@
+{
+ "_说明": "横屏 16:9：回正机台居中，判定环 2.15 倍半径以外模糊（不压暗），两侧用放大模糊的画面填满",
+ "canvas": {
+  "width": 1920,
+  "height": 1080
+ },
+ "background": {
+  "type": "blur",
+  "blur": 0.04,
+  "dim": 1.0
+ },
+ "main": {
+  "layer": "cabinet",
+  "fit": "height"
+ },
+ "focus": {
+  "shape": "circle",
+  "radius": 2.15,
+  "feather": 0.25,
+  "outside": {
+   "blur": 0.012,
+   "dim": 1.0,
+   "desaturate": 0.0
+  }
+ }
+}

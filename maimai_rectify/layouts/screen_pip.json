@@ -1,0 +1,39 @@
+{
+ "_说明": "横屏 16:9：同 landscape_blur，左上角加纯屏幕版画中画（圆形、白边、投影）",
+ "canvas": {
+  "width": 1920,
+  "height": 1080
+ },
+ "background": {
+  "type": "blur",
+  "blur": 0.04,
+  "dim": 1.0
+ },
+ "main": {
+  "layer": "cabinet",
+  "fit": "height"
+ },
+ "focus": {
+  "shape": "circle",
+  "radius": 2.15,
+  "feather": 0.25,
+  "outside": {
+   "blur": 0.012,
+   "dim": 1.0,
+   "desaturate": 0.0
+  }
+ },
+ "overlays": [
+  {
+   "type": "pip",
+   "layer": "screen",
+   "x": 0.13,
+   "y": 0.27,
+   "size": 0.38,
+   "shape": "circle",
+   "border": 0.008,
+   "border_color": "#ffffff",
+   "shadow": true
+  }
+ ]
+}

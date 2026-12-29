@@ -1,0 +1,45 @@
+{
+ "_说明": "自定义版式示例：自定义蒙版（mask.png：白=焦点）、焦点外模糊压暗并着紫色、带框图的画中画（frame.png）、贴图（sticker.png）。图片路径相对本文件。用法：maiig compose 输出目录 -l docs/layout_example/my_layout.json",
+ "canvas": {
+  "width": 1920,
+  "height": 1080
+ },
+ "background": {
+  "type": "color",
+  "color": "#1a1030"
+ },
+ "main": {
+  "layer": "cabinet",
+  "fit": "height"
+ },
+ "focus": {
+  "shape": "image",
+  "image": "mask.png",
+  "outside": {
+   "blur": 0.02,
+   "dim": 0.5,
+   "tint": "#5020a0",
+   "tint_alpha": 0.35
+  }
+ },
+ "overlays": [
+  {
+   "type": "pip",
+   "layer": "screen",
+   "x": 0.14,
+   "y": 0.3,
+   "size": 0.34,
+   "shape": "circle",
+   "border": 0,
+   "frame": "frame.png",
+   "frame_scale": 1.32
+  },
+  {
+   "type": "image",
+   "path": "sticker.png",
+   "x": 0.86,
+   "y": 0.2,
+   "width": 0.2
+  }
+ ]
+}

@@ -16,7 +16,8 @@ Screen centre at the origin, judgement-ring radius = 1, y pointing down; the 8 j
 |---|---|
 | `cli.py` | The `maiig` command: no arguments opens the interactive interface; `run` / `steps` / `check` / `metric` subcommands |
 | `pipeline.py` | One-command pipeline: calls the scripts below in order as subprocesses, caches results in `<output dir>/work/`, resumes where it stopped, falls back when an optional step fails |
-| `tui.py` | Terminal interface (Textual): pick a video, tick outputs, step progress, live log, single steps, metrics, environment check |
+| `tui.py` | Terminal interface (Textual): pick a video, tick outputs, step progress, live log, single steps, layouts and masks, metrics, environment check |
+| `compose.py` + `layouts/*.json` | Layout composer: outputs placed on a canvas, focus mask, blurred / dimmed / tinted outside area, custom masks, picture-in-picture (optionally framed), stickers, left/right external media slots (chart video synced by audio); single-frame preview, streamed whole-clip composition |
 
 ## Main pipeline (in call order)
 
@@ -28,6 +29,7 @@ Screen centre at the origin, judgement-ring radius = 1, y pointing down; the 8 j
 | 4 | `rescue.py` | Second pass on lost frames with a wider mask | → `track2.npz` |
 | 5 | `relocalize.py` | Recovers song-select, result and other segments using the outer cabinet as template | lock file → `reloc.npz` |
 | 6 | `dotlock.py` | Sub-pixel lock on 8 judgement dots + 8 buttons; `--buttons-only` locks the button layer; `--joint` locks inner and outer rings together | → `lockS.npz` / `lockB.npz` / `lockJ.npz` + `lockJB.npz` |
+| 6b | `ringshift.py auto` | Measures and corrects the key-ring offset of the button layer (oblique-shot parallax gets baked into the button templates; without this the outer buttons are deformed) | `lockB` → `lockBr.npz` |
 | 7 | `jointlock.py` | Screen + height × parallax model: `analyze` checks the fit, `fuse` merges the two layers and estimates parallax | `lockS` + `lockB` → both layers with `parallax` |
 | 8 | `stabilize.py` | Stabilized version: keeps the camera's viewpoint, smooths the camera path; report includes the independent stability metric | lock → `stabilized.mp4`, `compare.mp4` |
 | 9 | `render3.py` + `relief.py` | Front-view version: sampling by height (screen / bezel lip / button panel), automatic lip calibration, per-frame symmetric crop | lock → `rectified.mp4`, `compare.mp4` |
@@ -52,7 +54,7 @@ Screen centre at the origin, judgement-ring radius = 1, y pointing down; the 8 j
 | `equirect.py` | 360° footage (synthetic self-test only) |
 | `camera.py` | Focal length from homographies, pose decomposition |
 | `edgecrop.py` | Bezel-lip sinusoid measurement (reused by relief calibration); fixed symmetric crop for the old renderer |
-| `ringshift.py` | Old pipeline: fixed offset fix for the button layer (not needed after the joint lock) |
+| `ringshift.py` | Key-ring offset correction of the button layer: `auto` measures from the source video (the pipeline's ringfix step); `measure` / `fix` are the old way, measured on a rendered output |
 
 ## Deprecated / experimental (kept for reference)
 

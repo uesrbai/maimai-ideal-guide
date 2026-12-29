@@ -12,11 +12,13 @@
   reloc      用机台外圈找回选歌/结算等段落                          -> work/reloc.npz
   lockS      屏幕层锁定                                             -> work/lockS.npz
   lockB      按键层锁定                                             -> work/lockB.npz
+  ringfix    修正按键层的键环偏心（斜拍视差被烤进按键模板，不修会变形） -> work/lockBr.npz
   fuse       估视差、两层一致                                       -> work/lockSf.npz, lockBf.npz
   joint      内外圈联合锁定                                         -> work/lockJ.npz, lockJB.npz
   stab       防抖版                                                 -> stab/stabilized.mp4, stab/compare.mp4
   cabinet    回正机台版（按高度取样）                               -> cabinet/rectified.mp4, cabinet/compare.mp4
   screen     纯屏幕版                                               -> screen/rectified.mp4, screen/compare.mp4
+  compose    版式合成（画布、焦点蒙版、区域外处理、叠加层，见 compose.py）-> compose/composed.mp4, compose/compare.mp4
 """
 import json, os, shutil, subprocess, sys, time
 
@@ -24,9 +26,20 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 PY = sys.executable
 
 OUTPUTS = {                       # 成品 -> 步骤名
-    'stab': 'stab', 'cabinet': 'cabinet', 'screen': 'screen',
+    'stab': 'stab', 'cabinet': 'cabinet', 'screen': 'screen', 'compose': 'compose',
 }
-OUTPUT_NAMES = {'stab': '防抖版', 'cabinet': '回正机台版', 'screen': '纯屏幕版'}
+OUTPUT_NAMES = {'stab': '防抖版', 'cabinet': '回正机台版', 'screen': '纯屏幕版', 'compose': '版式合成版'}
+
+
+def expand_modes(modes, layout=None):
+    """版式合成要用到的底层成品自动加上（比如横屏模糊版式要先有回正机台版）。"""
+    modes = list(dict.fromkeys(modes))
+    if 'compose' in modes:
+        import compose as cp
+        for need in cp.layers_for(layout):
+            if need not in modes:
+                modes.insert(modes.index('compose'), need)
+    return modes
 
 
 class Step:
@@ -67,7 +80,7 @@ def sdr_cmd(video, out):
             '-preset', 'ultrafast', '-crf', '14', '-c:a', 'copy', out]
 
 
-def build_steps(video, out_dir, modes=('stab', 'cabinet', 'screen'), view_w=720):
+def build_steps(video, out_dir, modes=('stab', 'cabinet', 'screen'), view_w=720, layout=None, media=None):
     W = os.path.join(out_dir, 'work')
     w = lambda n: os.path.join(W, n)
     sdr = w('sdr.mp4')
@@ -89,8 +102,11 @@ def build_steps(video, out_dir, modes=('stab', 'cabinet', 'screen'), view_w=720)
         Step('lockB', '按键层锁定', [w('lockB.npz')], [w('lockS.npz')],
              lambda: [PY, _s('dotlock.py'), sdr, w('track2.npz'), w('lockB.npz'), '--eval', '--init', w('lockS.npz'),
                       '--buttons-only']),
-        Step('fuse', '估计视差、两层一致', [w('lockSf.npz'), w('lockBf.npz')], [w('lockS.npz'), w('lockB.npz')],
-             lambda: [PY, _s('jointlock.py'), 'fuse', w('lockS.npz'), w('lockB.npz'), w('lockSf.npz'), w('lockBf.npz')]),
+        Step('ringfix', '修正键环偏心（外圈按键不变形）', [w('lockBr.npz')], [w('lockB.npz')],
+             lambda: [PY, _s('ringshift.py'), 'auto', sdr, w('lockB.npz'), w('lockBr.npz'), '--rounds', '3'],
+             optional_fail=True),
+        Step('fuse', '估计视差、两层一致', [w('lockSf.npz'), w('lockBf.npz')], [w('lockS.npz'), w('lockBr.npz')],
+             lambda: [PY, _s('jointlock.py'), 'fuse', w('lockS.npz'), w('lockBr.npz'), w('lockSf.npz'), w('lockBf.npz')]),
         Step('joint', '内外圈联合锁定', [w('lockJ.npz'), w('lockJB.npz')], [w('lockSf.npz'), w('lockBf.npz')],
              lambda: [PY, _s('dotlock.py'), sdr, w('track2.npz'), w('lockJ.npz'), '--eval', '--init', w('lockSf.npz'),
                       '--joint', w('lockBf.npz'), '--joint-buttons', w('lockJB.npz')]),
@@ -109,6 +125,20 @@ def build_steps(video, out_dir, modes=('stab', 'cabinet', 'screen'), view_w=720)
                           [w('lockJ.npz'), w('lockJB.npz')],
                           lambda: [PY, _s('render3.py'), sdr, w('track2.npz'), o('screen'), 'screen_only', str(view_w),
                                    w('lockJ.npz'), w('lockJB.npz')]))
+    if 'compose' in modes:
+        import compose as cp
+        lay = layout or 'landscape_blur'
+        ins = [cp.layer_path(out_dir, n) for n in cp.layers_for(lay)]
+        if os.path.isfile(str(lay)):
+            ins.append(os.path.abspath(lay))
+        extra = []
+        for flag, key in (('--chart', 'left'), ('--right', 'right')):
+            if media and media.get(key):
+                extra += [flag, os.path.abspath(media[key])]
+                ins.append(os.path.abspath(media[key]))
+        steps.append(Step('compose', '出片：版式合成版', [o('compose', 'composed.mp4'), o('compose', 'compare.mp4')], ins,
+                          lambda: [PY, _s('compose.py'), out_dir, '--layout',
+                                   os.path.abspath(lay) if os.path.isfile(str(lay)) else lay] + extra))
     return steps
 
 
@@ -127,6 +157,9 @@ def fallback(step, out_dir):
         shutil.copy(os.path.join(W, 'track.npz'), os.path.join(W, 'track_cal.npz'))
         shutil.copy(os.path.join(W, 'track_template.png'), os.path.join(W, 'track_cal_template.png'))
         return '校准没成功，沿用自动粗定位的结果（规范坐标可能略斜，回正版会差一点，防抖版基本不受影响）'
+    if step.key == 'ringfix':
+        shutil.copy(os.path.join(W, 'lockB.npz'), os.path.join(W, 'lockBr.npz'))
+        return '键环偏心没量出来（按键大多被挡？），沿用按键层锁定，外圈按键可能略有变形'
     if step.key == 'reloc':
         shutil.copy(os.path.join(W, 'lockA.npz'), os.path.join(W, 'reloc.npz'))
         return '没有需要找回的段落（或找回失败），沿用第一轮锁定'
@@ -158,7 +191,7 @@ def run_cmd(cmd, log, env=None, proc_holder=None):
 
 
 def run(video, out_dir, modes=('stab', 'cabinet', 'screen'), force=False, only=None, log=print,
-        on_step=None, proc_holder=None, view_w=720):
+        on_step=None, proc_holder=None, view_w=720, layout=None, media=None):
     """跑流水线。on_step(key, state, info)：state ∈ {'skip','run','done','fail','fallback'}。
     only: 只跑这些步骤（单步执行）。返回 (成功?, 成品路径 dict)。"""
     video, out_dir = os.path.abspath(video), os.path.abspath(out_dir)
@@ -166,7 +199,8 @@ def run(video, out_dir, modes=('stab', 'cabinet', 'screen'), force=False, only=N
         log(f'找不到视频：{video}')
         return False, {}
     os.makedirs(os.path.join(out_dir, 'work'), exist_ok=True)
-    steps = build_steps(video, out_dir, modes, view_w)
+    modes = expand_modes(modes, layout)
+    steps = build_steps(video, out_dir, modes, view_w, layout, media)
     on_step = on_step or (lambda *a: None)
     t_all = time.time()
     state = dict(video=video, modes=list(modes), started=time.strftime('%Y-%m-%d %H:%M:%S'), steps={})
@@ -210,11 +244,11 @@ def run(video, out_dir, modes=('stab', 'cabinet', 'screen'), force=False, only=N
     results = {}
     for m in modes:
         d = os.path.join(out_dir, m)
-        main = os.path.join(d, 'stabilized.mp4' if m == 'stab' else 'rectified.mp4')
+        main = os.path.join(d, {'stab': 'stabilized.mp4', 'compose': 'composed.mp4'}.get(m, 'rectified.mp4'))
         if os.path.exists(main):
             results[m] = dict(main=main, compare=os.path.join(d, 'compare.mp4'))
     return True, results
 
 
-def step_list(modes=('stab', 'cabinet', 'screen')):
-    return [(s.key, s.title) for s in build_steps('in.mp4', 'out', modes)]
+def step_list(modes=('stab', 'cabinet', 'screen', 'compose'), layout=None):
+    return [(s.key, s.title) for s in build_steps('in.mp4', 'out', expand_modes(modes, layout), layout=layout)]

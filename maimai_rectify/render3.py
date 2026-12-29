@@ -168,6 +168,32 @@ def fill_short_gaps(Hlist, far, maxlen):
     return far, filled
 
 
+def extend_fill(img, valid, sigmas=(3, 6, 12, 24, 48, 96, 192)):
+    """把 valid 以外的像素用周围有效像素延伸填满：逐级加大高斯半径做归一化卷积，
+    每个缺失像素取“能覆盖到它的最小尺度”的结果（近处细、远处糊），只用有效像素，不会混进黑色。"""
+    img = img.astype(np.float32)
+    v = valid.astype(np.float32)
+    out = img.copy()
+    todo = ~valid.copy()
+    h, w = v.shape
+    for s in sigmas:
+        if not todo.any():
+            break
+        f = max(1, int(s // 3))                         # 大尺度在缩小图上算
+        vs = cv2.resize(v, (max(1, w // f), max(1, h // f)), interpolation=cv2.INTER_AREA)
+        ims = cv2.resize(img * v[..., None], (max(1, w // f), max(1, h // f)), interpolation=cv2.INTER_AREA)
+        den = cv2.GaussianBlur(vs, (0, 0), s / f)
+        num = cv2.GaussianBlur(ims, (0, 0), s / f)
+        den = cv2.resize(den, (w, h), interpolation=cv2.INTER_LINEAR)
+        num = cv2.resize(num, (w, h), interpolation=cv2.INTER_LINEAR)
+        ok = todo & (den > 0.05)
+        out[ok] = num[ok] / den[ok][:, None]
+        todo &= ~ok
+    if todo.any():
+        out[todo] = img[valid].mean(0) if valid.any() else 0
+    return out
+
+
 def fit_frame(fr, W, Hh):
     """The whole source frame, fitted into the output, over a blurred, darkened fill."""
     h, w = fr.shape[:2]
@@ -403,12 +429,10 @@ def main():
     never = ~np.isfinite(plate[..., 0])
     plate = np.nan_to_num(plate, nan=0.0)
     if never.any():
-        small = cv2.resize(plate.astype(np.uint8), (W // 4, Hh // 4), interpolation=cv2.INTER_AREA)
-        msk = cv2.resize(never.astype(np.uint8) * 255, (W // 4, Hh // 4), interpolation=cv2.INTER_NEAREST)
-        inp = cv2.inpaint(small, msk, 9, cv2.INPAINT_TELEA)
-        inp = cv2.GaussianBlur(cv2.resize(inp, (W, Hh)).astype(np.float32), (0, 0), 12) * 0.7
-        nm = cv2.GaussianBlur(never.astype(np.float32), (0, 0), 10)[..., None]
-        plate = plate * (1 - nm) + inp * nm
+        # 从没拍到的区域：从周围画面自动延伸（多尺度归一化卷积），离边缘越远越模糊；不压暗、不混入黑色
+        ext = cv2.GaussianBlur(extend_fill(plate, ~never), (0, 0), 6)    # 再轻微模糊，去掉延伸的条纹
+        nm = cv2.GaussianBlur(never.astype(np.float32), (0, 0), 3)[..., None]
+        plate = plate * (1 - nm) + ext * nm
     cv2.imwrite(os.path.join(out_dir, 'plate.png'), plate.astype(np.uint8))
 
     names = ['tracked', 'interpolated', 'held']

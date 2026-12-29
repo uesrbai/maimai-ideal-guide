@@ -3,9 +3,14 @@
   maiig                         打开终端交互界面
   maiig run 视频 [选项]          一条命令跑完全流程（适合脚本和 Agent）
       -o, --out 目录             输出目录（默认 ./maiig_out/<视频名>）
-      -m, --modes stab,cabinet,screen   要出的成品（默认三个都出）
+      -m, --modes stab,cabinet,screen,compose   要出的成品（默认 stab,cabinet,screen）
+      -l, --layout 预设名或JSON   版式合成用的版式（-m 含 compose 时；默认 landscape_blur）
+      --chart 视频               左侧槽位：外部谱面示意视频，按音频自动对齐时间线（会自动出版式合成版）
+      --right 图片或视频         右侧槽位素材；不给就按版式默认
       --force                    忽略已有结果，全部重做
       --only 步骤[,步骤]         只跑这些步骤（见 maiig steps）
+  maiig compose 输出目录 [-l 版式] [--chart 视频] [--right 素材] [--preview [帧号]]   对已出好的成品重新做版式合成
+  maiig layouts                 列出内置版式
   maiig steps                   列出全部步骤
   maiig check                   环境检查（Python 依赖、ffmpeg）
   maiig metric 输出目录          对已出的成品跑独立稳定性指标
@@ -71,17 +76,48 @@ def cmd_run(a):
     modes = [m.strip() for m in a.modes.split(',') if m.strip()]
     bad = [m for m in modes if m not in pl.OUTPUTS]
     if bad:
-        print(f'不认识的成品：{bad}（可选 stab, cabinet, screen）')
+        print(f'不认识的成品：{bad}（可选 stab, cabinet, screen, compose）')
         return 2
     out = a.out or default_out(a.video)
     only = [s.strip() for s in a.only.split(',')] if a.only else None
-    print(f'视频：{os.path.abspath(a.video)}\n输出：{out}\n成品：{", ".join(pl.OUTPUT_NAMES[m] for m in modes)}')
-    ok, res = pl.run(a.video, out, modes, force=a.force, only=only, log=print)
+    media = {'left': a.chart, 'right': a.right}
+    if (a.chart or a.right) and 'compose' not in modes:
+        modes.append('compose')
+        if not a.layout:
+            a.layout = 'chart_landscape'
+    modes = pl.expand_modes(modes, a.layout)
+    print(f'视频：{os.path.abspath(a.video)}\n输出：{out}\n成品：{", ".join(pl.OUTPUT_NAMES[m] for m in modes)}'
+          + (f'\n版式：{a.layout or "landscape_blur"}' if 'compose' in modes else ''))
+    ok, res = pl.run(a.video, out, modes, force=a.force, only=only, log=print, layout=a.layout, media=media)
     if ok and res:
         print('\n成品：')
         for m, r in res.items():
             print(f'  {pl.OUTPUT_NAMES[m]}：{r["main"]}\n  {"":{len(pl.OUTPUT_NAMES[m])*2}}对比：{r["compare"]}')
     return 0 if ok else 1
+
+
+def cmd_compose(a):
+    import compose as cp
+    try:
+        media = {'left': a.chart, 'right': a.right}
+        if a.preview is not None:
+            p = cp.preview(a.out_dir, a.layout, None if a.preview < 0 else a.preview, media=media)
+            print(f'预览：{p}')
+        else:
+            cp.compose(a.out_dir, a.layout, media=media)
+    except FileNotFoundError as e:
+        print(e)
+        return 1
+    return 0
+
+
+def cmd_layouts():
+    import json, compose as cp
+    for n in cp.presets():
+        d = json.load(open(os.path.join(cp.LAYOUT_DIR, n + '.json'), encoding='utf-8'))
+        print(f'  {n:16} {d.get("_说明", "")}')
+    print(f'自定义：复制 {cp.LAYOUT_DIR} 里的任一 JSON 改，用 -l 你的文件.json；字段说明见 compose.py 开头')
+    return 0
 
 
 def cmd_metric(out_dir):
@@ -122,6 +158,16 @@ def main(argv=None):
     r.add_argument('-m', '--modes', default='stab,cabinet,screen')
     r.add_argument('--force', action='store_true')
     r.add_argument('--only')
+    r.add_argument('-l', '--layout')
+    r.add_argument('--chart')
+    r.add_argument('--right')
+    c = sub.add_parser('compose', help='对已出好的成品重新做版式合成')
+    c.add_argument('out_dir')
+    c.add_argument('-l', '--layout', default='landscape_blur')
+    c.add_argument('--preview', type=int, nargs='?', const=-1, help='只出一帧预览 PNG（可给帧号）')
+    c.add_argument('--chart', help='左侧槽位：外部谱面示意视频（自动按音频对时）')
+    c.add_argument('--right', help='右侧槽位素材（图片或视频）')
+    sub.add_parser('layouts', help='列出内置版式')
     sub.add_parser('steps', help='列出全部步骤')
     sub.add_parser('check', help='环境检查')
     mt = sub.add_parser('metric', help='对成品跑独立稳定性指标')
@@ -130,6 +176,10 @@ def main(argv=None):
     a = ap.parse_args(argv)
     if a.cmd == 'run':
         return cmd_run(a)
+    if a.cmd == 'compose':
+        return cmd_compose(a)
+    if a.cmd == 'layouts':
+        return cmd_layouts()
     if a.cmd == 'steps':
         return cmd_steps()
     if a.cmd == 'check':

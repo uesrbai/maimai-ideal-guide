@@ -1,0 +1,46 @@
+{
+ "_说明": "横屏 16:9 + 两个外部素材槽位：左侧放谱面示意视频（--chart，按音频自动对时；没给就放纯屏幕画中画），右侧放曲绘/成绩等图片或视频（--right；没给就不放）",
+ "canvas": {
+  "width": 1920,
+  "height": 1080
+ },
+ "background": {
+  "type": "blur",
+  "blur": 0.04,
+  "dim": 1.0
+ },
+ "main": {
+  "layer": "cabinet",
+  "fit": "height"
+ },
+ "focus": {
+  "shape": "circle",
+  "radius": 2.15,
+  "feather": 0.25,
+  "outside": {
+   "blur": 0.012,
+   "dim": 1.0,
+   "desaturate": 0.0
+  }
+ },
+ "overlays": [
+  {
+   "type": "media",
+   "slot": "left",
+   "path": null,
+   "default": "screen",
+   "sync": "audio",
+   "shape": "roundrect",
+   "border": 0.006
+  },
+  {
+   "type": "media",
+   "slot": "right",
+   "path": null,
+   "default": "none",
+   "sync": "audio",
+   "shape": "roundrect",
+   "border": 0.006
+  }
+ ]
+}

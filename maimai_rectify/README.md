@@ -16,7 +16,8 @@
 |---|---|
 | `cli.py` | `maiig` 命令：不带参数打开交互界面；`run` / `steps` / `check` / `metric` 子命令 |
 | `pipeline.py` | 一条命令的流水线：按顺序以子进程调用下表的脚本，结果缓存在 `<输出目录>/work/`，断点续跑，可选步骤失败时走退路 |
-| `tui.py` | 终端交互界面（Textual）：选视频、勾选成品、步骤进度、实时日志、单步执行、指标、环境检查 |
+| `tui.py` | 终端交互界面（Textual）：选视频、勾选成品、步骤进度、实时日志、单步执行、版式与蒙版、指标、环境检查 |
+| `compose.py` + `layouts/*.json` | 版式合成：成品排进画布，焦点蒙版、区域外模糊 / 压暗 / 着色、自定义蒙版、画中画（可套框图）、贴图、左右外部素材槽位（谱面视频按音频自动对时）；单帧预览、流式整段合成 |
 
 ## 主流水线（按调用顺序）
 
@@ -28,6 +29,7 @@
 | 4 | `rescue.py` | 对丢失帧放宽遮罩再找一遍 | → `track2.npz` |
 | 5 | `relocalize.py` | 用机台外圈模板找回选歌、结算等段落 | 锁定文件 → `reloc.npz` |
 | 6 | `dotlock.py` | 8 个判定点 + 8 个按键亚像素锁定；`--buttons-only` 锁按键层；`--joint` 内外圈联合锁定 | → `lockS.npz` / `lockB.npz` / `lockJ.npz` + `lockJB.npz` |
+| 6b | `ringshift.py auto` | 量出按键层的键环偏心并修正（斜拍视差被烤进按键模板，不修外圈按键会变形） | `lockB` → `lockBr.npz` |
 | 7 | `jointlock.py` | 屏幕 + 高度 × 视差模型：`analyze` 检查吻合度，`fuse` 融合两层并估视差 | `lockS` + `lockB` → 带 `parallax` 的两层 |
 | 8 | `stabilize.py` | 防抖版：保留原视角，平滑相机路径；报告附独立稳定性指标 | 锁定 → `stabilized.mp4`、`compare.mp4` |
 | 9 | `render3.py` + `relief.py` | 回正版：按高度取样（屏幕 / 黑边 / 按键面），黑边自动标定，逐帧对称裁切 | 锁定 → `rectified.mp4`、`compare.mp4` |
@@ -52,7 +54,7 @@
 | `equirect.py` | 360 全景素材（只做过合成自测） |
 | `camera.py` | 由单应估焦距、分解位姿 |
 | `edgecrop.py` | 黑边正弦测量（relief 标定复用它的测量函数）；旧渲染的固定对称裁切 |
-| `ringshift.py` | 旧流程：按键层固定偏移修正（联合锁定后不再需要） |
+| `ringshift.py` | 按键层键环偏心修正：`auto` 模式直接从原视频量（流水线的 ringfix 步）；`measure` / `fix` 是旧的、在成品上量的方式 |
 
 ## 已弃用 / 实验（保留作参考）
 

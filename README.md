@@ -20,6 +20,7 @@
 | 防抖版（推荐默认） | 保留拍摄视角，只去掉手抖 | `stabilize.py` |
 | 回正机台版 | 正对机台：屏幕 + 8 键 + 机台外壳 | `render3.py … cabinet` |
 | 纯屏幕版 | 只有圆形屏幕，正对、对齐 8 个判定点（谱面/判定识别用） | `render3.py … screen_only` |
+| 版式合成版 | 把上面的成品排进横屏 / 竖屏画布：焦点内清晰，焦点外模糊、压暗、着色（不裁画面），可加自定义蒙版、画中画、贴图 | `compose.py` |
 
 辅助工具：外部音乐自动对点（`audio_sync.py`）、simai 谱面解析和叠加（`chart.py`）、剪辑软件工程导出（AE / Premiere / 达芬奇 / Final Cut / 剪映，`export_editors.py`）、YOLO 训练集自动导出（`export_yolo.py`）。
 
@@ -63,6 +64,24 @@ maiig run IMG_5980.mov -m stab -o out        # 只出防抖版
 maiig metric ./maiig_out/IMG_5980            # 对成品跑独立稳定性指标
 maiig --help
 ```
+
+### 版式与蒙版
+
+在已出好的成品上排版，不用重跑锁定和渲染：
+
+```bash
+maiig layouts                                                  # 内置版式（横屏 / 竖屏 / 画中画 / 带谱面槽位……）
+maiig compose ./maiig_out/IMG_5980 -l chart_landscape --chart 谱面.mp4 --right 曲绘.png --preview   # 先出一帧预览
+maiig compose ./maiig_out/IMG_5980 -l chart_landscape --chart 谱面.mp4 --right 曲绘.png             # 合成整段（附对比视频）
+maiig run IMG_5980.mov -m stab --chart 谱面.mp4 -l chart_portrait                                   # 一条命令里一起出（竖屏）
+```
+
+- **谱面示意视频**（`--chart`，放左侧槽位）：外部视频，按音频自动对齐时间线（和主视频的音乐做鼓点互相关），谱面视频时间线外的时段小窗自动淡出。对时结果和可信度会打印出来；不准时在版式里填 `offset` 手动指定。
+- **右侧素材**（`--right`）：图片或视频（视频同样自动对时）；不给就保持版式默认（不放）。
+- 横屏 `chart_landscape`、竖屏 `chart_portrait` 都带这两个槽位；没给谱面视频时左侧默认放纯屏幕画中画。
+- 焦点外和背景默认只模糊、不压暗；相机没拍到的区域由周围画面自动延伸，不再是一块暗色。
+
+自定义：复制 `maimai_rectify/layouts/` 里的 JSON 或 [docs/layout_example/](docs/layout_example/) 改。可以改画布大小、主画面、焦点形状和大小、羽化、区域外的模糊 / 压暗 / 去色 / 着色（或换成纯色、图片），用自己画的蒙版 PNG（白=焦点），加带框图的画中画和 PNG 贴图。字段说明在 `compose.py` 开头。交互界面里的“版式与蒙版”页可以直接调这些参数并预览。
 
 成品在输出目录的 `stab/`、`cabinet/`、`screen/` 里，每种都有成品和左右对比视频 `compare.mp4`。
 
@@ -111,6 +130,7 @@ python tools/compare_render.py <YOLO训练集目录> IMG_5980 cmp.jpg           
 | [开发记录](docs/dev_log_README.md) | 原型逐版（v3～v14）的命令和做法 |
 | [最初方案](docs/original_design.md) | 12 月初的整体方案（模块拆分、里程碑），方向以交接文档为准 |
 | [对比图](docs/images/) | 关键问题的前后对比截图 |
+| [版式示例](docs/layout_example/) | 自定义版式 JSON + 蒙版 + 框图 + 贴图，照着改 |
 | [Agent 使用说明](AGENTS.md) | 给替用户操作本工具的 LLM / Agent：怎么装、怎么出片，理解和每个操作都要先经用户同意 |
 | [开发规范](CLAUDE.md) | 给修改本项目代码的开发者 / AI：约定、验证方法、踩过的坑 |
 
@@ -119,6 +139,7 @@ python tools/compare_render.py <YOLO训练集目录> IMG_5980 cmp.jpg           
 ```
 maimai_rectify/   主流水线和工具（各脚本开头的文档字符串有用法）
   cli.py / pipeline.py / tui.py   maiig 命令：一条命令流水线、终端交互界面
+  compose.py / layouts/           版式合成：画布、焦点蒙版、区域外处理、画中画、贴图
   autoinit.py / calibrate.py      自动初始化（粗定位 + 中位图精校准）
   track.py / rescue.py / relocalize.py
   dotlock.py / jointlock.py       8 点锁定、内外圈联合锁定
@@ -141,7 +162,9 @@ docs/             HANDOFF.md（当前状态和验收数字，权威）、开发�
 | 独立稳定性指标 | 合成抖动校验与真值相差 ≤6%，噪声底 0.09 px |
 | 内外圈联合锁定 | 仿真中判定点被挡时屏幕误差 p95 10.1 → 2.9 px；两层相对抖动消失 |
 | 按高度取样渲染 | 与旧两层 + edgecrop 一样干净，无拼缝，黑边自动标定，逐帧对称裁切 |
-| `maiig` 命令和界面 | 伪视频上一条命令跑通全部 13 步、三种成品；断点续跑；干净环境安装可用 |
+| `maiig` 命令和界面 | 伪视频上一条命令跑通全部步骤和成品；断点续跑；干净环境安装可用 |
+| 版式合成 | 6 个内置版式（横屏 / 竖屏）+ 自定义蒙版 / 画中画框图 / 贴图；外部谱面视频按音频自动对时（合成测试误差 9 ms）；单帧预览不到 1 秒，整段 1080p 约 10 帧/秒 |
+| 外圈按键变形 | 自动流水线补上键环偏心修正（ringfix），伪视频上偏心 0.13 → 0.006 环半径 |
 
 **还没做**：上述新模块还没在原片上整段验收；音符（tap/hold/star）辅助定位的检测器；锁不上屏幕的段落做全局防抖；动态放大；运动相机镜头去畸变；360 全景素材实测。
 

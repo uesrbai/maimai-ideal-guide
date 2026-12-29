@@ -19,6 +19,8 @@ from textual.widgets import (Button, Checkbox, ContentSwitcher, DataTable, Direc
 from textual.widgets.option_list import Option
 
 import pipeline as pl
+import compose as cp
+import json
 
 VIDEO_EXT = ('.mov', '.mp4', '.m4v', '.mkv', '.avi', '.mts')
 ICON = {'wait': '·', 'skip': '↷ 跳过', 'run': '▶ 进行中', 'done': '✓ 完成', 'fail': '✗ 失败', 'fallback': '! 用了退路'}
@@ -32,6 +34,7 @@ HELP = """\
 - **防抖版**（推荐）：保留拍摄视角，只去掉手抖。
 - **回正机台版**：转成正对机台的画面（屏幕 + 8 个按键 + 机台）。
 - **纯屏幕版**：只有圆形屏幕，8 个判定点对齐（做谱面、判定识别用）。
+- **版式合成版**：把上面的成品排进画布（横屏 / 竖屏），加焦点蒙版、画中画、贴图，见“版式与蒙版”。
 
 每种都会同时出一个**对比视频**（左原片、右成品）。
 
@@ -48,6 +51,7 @@ HELP = """\
 - **单步执行**：只重跑某一步（比如改了参数后只重新出片）。
 - **检查与指标**：对已出的成品测独立稳定性指标（抖动多少像素）。
 - **环境检查**：看 Python 依赖和 ffmpeg 是否装好。
+- **版式与蒙版**：把成品排进横屏 / 竖屏画布，焦点外模糊压暗（不裁画面），可加自定义蒙版、画中画、贴图；先“预览一帧”，再“合成整段”。
 
 命令行：`maiig run 视频.mov`（一条命令跑完），`maiig --help` 看全部用法。
 """
@@ -128,6 +132,11 @@ class MaiigApp(App):
     .row Checkbox { width: auto; margin-right: 2; }
     .row Button { margin-right: 1; }
     #steps { height: 17; border: round $secondary; }
+    #layout VerticalScroll { height: 1fr; }
+    #layout .row Select { width: 30; }
+    #layout .row Input.short { width: 14; }
+    #layout .row Label.wide { width: 14; }
+    #compose-log { height: 10; border: round $secondary; }
     #log, #metric-log { height: 1fr; min-height: 8; border: round $secondary; }
     #env-table { height: auto; border: round $secondary; }
     #status { height: 1; color: $text-muted; }
@@ -152,7 +161,7 @@ class MaiigApp(App):
         with Horizontal():
             yield OptionList(Option('一键出片', id='run'), Option('单步执行', id='single'),
                              Option('检查与指标', id='metric'), Option('环境检查', id='env'),
-                             Option('使用说明', id='help'), id='menu')
+                             Option('版式与蒙版', id='layout'), Option('使用说明', id='help'), id='menu')
             with ContentSwitcher(initial='run', id='main'):
                 with Vertical(id='run'):
                     with Horizontal(classes='row'):
@@ -167,6 +176,7 @@ class MaiigApp(App):
                         yield Checkbox('防抖版', True, id='m-stab')
                         yield Checkbox('回正机台版', True, id='m-cabinet')
                         yield Checkbox('纯屏幕版', False, id='m-screen')
+                        yield Checkbox('版式合成版', False, id='m-compose')
                         yield Checkbox('全部重做', False, id='force')
                     with Horizontal(classes='row'):
                         yield Button('开始', variant='success', id='start')
@@ -182,6 +192,70 @@ class MaiigApp(App):
                         yield Select([(f'{k}  {t}', k) for k, t in pl.step_list()], allow_blank=False, id='step-select')
                         yield Button('运行这一步', variant='primary', id='run-one')
                     yield Static('运行后切回“一键出片”页看进度和日志。', classes='hint')
+                with Vertical(id='layout'):
+                    yield Static('把已出好的成品排进画布：焦点内清晰，焦点外模糊/压暗/着色（不裁画面），可加自定义蒙版、画中画、贴图。'
+                                 '改完点“预览一帧”看效果，满意再“合成整段”。“一键出片”勾选“版式合成版”也用这里的设置。', classes='hint')
+                    with VerticalScroll():
+                        with Horizontal(classes='row'):
+                            yield Label('版式', classes='wide')
+                            yield Select([(n, n) for n in cp.presets()] + [('自定义 JSON 文件', '__file__')],
+                                         value='chart_landscape', allow_blank=False, id='lay-preset')
+                            yield Input(placeholder='自定义版式 JSON 路径（选“自定义 JSON 文件”时用）', id='lay-file')
+                        with Horizontal(classes='row'):
+                            yield Label('画布', classes='wide')
+                            yield Select([('跟随版式', ''), ('横屏 1920×1080', '1920x1080'), ('竖屏 1080×1920', '1080x1920'),
+                                          ('方形 1080×1080', '1080x1080'), ('横屏 3840×2160', '3840x2160')],
+                                         value='', allow_blank=False, id='lay-canvas')
+                            yield Label('主画面', classes='wide')
+                            yield Select([('跟随版式', ''), ('回正机台版', 'cabinet'), ('防抖版', 'stab'), ('纯屏幕版', 'screen')],
+                                         value='', allow_blank=False, id='lay-main')
+                        with Horizontal(classes='row'):
+                            yield Label('焦点形状', classes='wide')
+                            yield Select([('跟随版式', ''), ('圆', 'circle'), ('椭圆', 'ellipse'), ('圆角矩形', 'roundrect'),
+                                          ('自定义蒙版图片', 'image'), ('不加', 'none')], value='', allow_blank=False, id='lay-shape')
+                            yield Label('大小', classes='wide')
+                            yield Input(placeholder='如 2.15', id='lay-radius', classes='short')
+                            yield Label('羽化', classes='wide')
+                            yield Input(placeholder='如 0.25', id='lay-feather', classes='short')
+                        with Horizontal(classes='row'):
+                            yield Label('区域外模糊', classes='wide')
+                            yield Input(placeholder='如 0.012', id='lay-oblur', classes='short')
+                            yield Label('压暗', classes='wide')
+                            yield Input(placeholder='0~1，如 0.75', id='lay-odim', classes='short')
+                            yield Label('去色', classes='wide')
+                            yield Input(placeholder='0~1', id='lay-odesat', classes='short')
+                        with Horizontal(classes='row'):
+                            yield Label('区域外着色', classes='wide')
+                            yield Input(placeholder='颜色，如 #5020a0', id='lay-tint', classes='short')
+                            yield Label('着色强度', classes='wide')
+                            yield Input(placeholder='0~1', id='lay-tinta', classes='short')
+                            yield Label('换成图片', classes='wide')
+                            yield Input(placeholder='区域外整块换成这张图（可空）', id='lay-oimg')
+                        with Horizontal(classes='row'):
+                            yield Label('自定义蒙版', classes='wide')
+                            yield Input(placeholder='蒙版 PNG：白=焦点、黑=区域外（焦点形状选“自定义蒙版图片”）', id='lay-mask')
+                        with Horizontal(classes='row'):
+                            yield Checkbox('纯屏幕画中画', False, id='lay-pip')
+                            yield Label('框图', classes='wide')
+                            yield Input(placeholder='带透明洞的 PNG（可空，默认白边圆形）', id='lay-frame')
+                        with Horizontal(classes='row'):
+                            yield Label('谱面视频', classes='wide')
+                            yield Input(placeholder='左侧槽位：外部谱面示意视频（按音频自动对齐时间线；可空=纯屏幕画中画）', id='lay-chart')
+                            yield Label('偏移(秒)', classes='wide')
+                            yield Input(placeholder='空=自动', id='lay-chart-off', classes='short')
+                        with Horizontal(classes='row'):
+                            yield Label('右侧素材', classes='wide')
+                            yield Input(placeholder='右侧槽位：图片或视频（可空=保持默认）', id='lay-right')
+                        with Horizontal(classes='row'):
+                            yield Label('贴图', classes='wide')
+                            yield Input(placeholder='PNG 贴图（可空）', id='lay-sticker')
+                            yield Select([('右上', 'tr'), ('左上', 'tl'), ('右下', 'br'), ('左下', 'bl')], value='tr',
+                                         allow_blank=False, id='lay-sticker-pos')
+                        with Horizontal(classes='row'):
+                            yield Button('预览一帧', variant='primary', id='lay-preview')
+                            yield Button('合成整段', variant='success', id='lay-compose')
+                            yield Button('另存版式', id='lay-save')
+                        yield RichLog(id='compose-log', wrap=True, markup=False)
                 with Vertical(id='metric'):
                     yield Static('独立稳定性指标：只看成品画面（不读锁定文件），量高频抖动（px，按 1080 宽换算）。', classes='hint')
                     with Horizontal(classes='row'):
@@ -217,7 +291,86 @@ class MaiigApp(App):
 
     # ------------------------------------------------------------ 工具
     def modes(self):
-        return [m for m in ('stab', 'cabinet', 'screen') if self.query_one(f'#m-{m}', Checkbox).value]
+        return [m for m in ('stab', 'cabinet', 'screen', 'compose') if self.query_one(f'#m-{m}', Checkbox).value]
+
+    # ------------------------------------------------------------ 版式
+    def layout_spec(self):
+        """“版式与蒙版”页的设置 -> 版式 dict（预设或自定义文件为底，再叠加页面上填了的项）。"""
+        q = lambda s: self.query_one(s)
+        preset = q('#lay-preset').value
+        if preset == '__file__':
+            f = os.path.expanduser(q('#lay-file').value.strip())
+            if not os.path.isfile(f):
+                raise FileNotFoundError(f'找不到版式文件：{f}')
+            L, base = cp.load_layout(f)
+        else:
+            L, base = cp.load_layout(preset)
+        num = lambda s: float(q(s).value) if q(s).value.strip() else None
+        txt = lambda s: os.path.abspath(os.path.expanduser(q(s).value.strip())) if q(s).value.strip() else None
+        if q('#lay-canvas').value:
+            w, h = q('#lay-canvas').value.split('x')
+            L['canvas'] = {'width': int(w), 'height': int(h)}
+            L['main']['fit'] = 'width' if int(h) > int(w) else 'height'
+        if q('#lay-main').value:
+            L['main']['layer'] = q('#lay-main').value
+        if q('#lay-shape').value:
+            L['focus']['shape'] = q('#lay-shape').value
+        for key, sel in (('radius', '#lay-radius'), ('feather', '#lay-feather')):
+            if num(sel) is not None:
+                L['focus'][key] = num(sel)
+        o = L['focus']['outside']
+        for key, sel in (('blur', '#lay-oblur'), ('dim', '#lay-odim'), ('desaturate', '#lay-odesat'), ('tint_alpha', '#lay-tinta')):
+            if num(sel) is not None:
+                o[key] = num(sel)
+        if q('#lay-tint').value.strip():
+            o['tint'] = q('#lay-tint').value.strip()
+            o.setdefault('tint_alpha', 0.3)
+            if not o.get('tint_alpha'):
+                o['tint_alpha'] = 0.3
+        if txt('#lay-oimg'):
+            o['image'] = txt('#lay-oimg')
+        if txt('#lay-mask'):
+            L['focus']['image'] = txt('#lay-mask')
+            L['focus']['shape'] = 'image'
+        ovs = [ov for ov in L.get('overlays', [])]
+        if q('#lay-pip').value and not any(ov.get('type') == 'pip' for ov in ovs):
+            ovs.append({'type': 'pip', 'layer': 'screen', 'x': 0.13, 'y': 0.27, 'size': 0.38, 'shape': 'circle',
+                        'border': 0 if txt('#lay-frame') else 0.008, 'border_color': '#ffffff',
+                        'frame': txt('#lay-frame'), 'frame_scale': 1.32})
+        elif txt('#lay-frame'):
+            for ov in ovs:
+                if ov.get('type') == 'pip':
+                    ov['frame'], ov['border'] = txt('#lay-frame'), 0
+        for slot, sel in (('left', '#lay-chart'), ('right', '#lay-right')):
+            if txt(sel):
+                hit = [ov for ov in ovs if ov.get('type') == 'media' and ov.get('slot') == slot]
+                ov = hit[0] if hit else {'type': 'media', 'slot': slot, 'shape': 'roundrect', 'border': 0.006}
+                if not hit:
+                    ovs.append(ov)
+                ov['path'] = txt(sel)
+                if slot == 'left' and num('#lay-chart-off') is not None:
+                    ov['offset'] = num('#lay-chart-off')
+                if slot == 'left':                     # 谱面视频占了左侧槽位，就不再放默认的纯屏幕画中画
+                    ovs[:] = [o for o in ovs if not (o.get('type') == 'pip' and o.get('x', 0.5) < 0.5)]
+        if txt('#lay-sticker'):
+            pos = {'tr': (0.86, 0.18), 'tl': (0.14, 0.18), 'br': (0.86, 0.82), 'bl': (0.14, 0.82)}[q('#lay-sticker-pos').value]
+            ovs.append({'type': 'image', 'path': txt('#lay-sticker'), 'x': pos[0], 'y': pos[1], 'width': 0.2})
+        L['overlays'] = ovs
+        for ov in L['overlays']:                      # 相对路径按版式文件目录解析成绝对路径，存盘后也能用
+            for k in ('path', 'frame'):
+                if ov.get(k) and not os.path.isabs(os.path.expanduser(ov[k])):
+                    ov[k] = os.path.join(base, ov[k])
+        for k in ('image',):
+            if L['focus'].get(k) and not os.path.isabs(L['focus'][k]):
+                L['focus'][k] = os.path.join(base, L['focus'][k])
+        return L
+
+    def save_layout(self, path=None):
+        L = self.layout_spec()
+        path = path or os.path.join(self.out_dir(), 'compose', 'my_layout.json')
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        json.dump(L, open(path, 'w', encoding='utf-8'), ensure_ascii=False, indent=1)
+        return path
 
     def out_dir(self):
         v = self.query_one('#out', Input).value.strip()
@@ -232,7 +385,11 @@ class MaiigApp(App):
     def fill_steps(self):
         t = self.query_one('#steps', DataTable)
         t.clear()
-        for k, title in pl.step_list(self.modes() or ('stab',)):
+        try:
+            lay = self.layout_spec() if 'compose' in self.modes() else None
+        except Exception:
+            lay = None
+        for k, title in pl.step_list(self.modes() or ('stab',), lay):
             t.add_row(title, ICON['wait'], '', key=k)
 
     def set_step(self, key, state, info):
@@ -347,16 +504,27 @@ class MaiigApp(App):
         self.query_one('#run-one', Button).disabled = True
         self.query_one('#stop', Button).disabled = False
         force = self.query_one('#force', Checkbox).value
-        self.pipeline_worker(v, self.out_dir(), modes, force, only)
+        layout = None
+        if 'compose' in modes:
+            try:
+                layout = self.save_layout()
+            except Exception as e:
+                self.notify(f'版式有问题：{e}', severity='error')
+                self.running = False
+                self.query_one('#start', Button).disabled = False
+                self.query_one('#run-one', Button).disabled = False
+                self.query_one('#stop', Button).disabled = True
+                return
+        self.pipeline_worker(v, self.out_dir(), modes, force, only, layout)
 
     @work(thread=True, exclusive=True)
-    def pipeline_worker(self, video, out, modes, force, only):
+    def pipeline_worker(self, video, out, modes, force, only, layout=None):
         t0 = time.time()
         cs = self.call_from_thread
         cs(self.log_line, f'视频：{video}')
         cs(self.log_line, f'输出：{out}')
         try:
-            ok, res = pl.run(video, out, modes, force=force, only=only,
+            ok, res = pl.run(video, out, modes, force=force, only=only, layout=layout,
                              log=lambda s: cs(self.log_line, s),
                              on_step=lambda k, st, info: cs(self.set_step, k, st, info),
                              proc_holder=self.procs)
@@ -380,6 +548,55 @@ class MaiigApp(App):
         else:
             self.query_one('#status', Static).update(f'没有完成（{m} 分 {s} 秒），见日志')
             self.notify('没有完成，见日志', severity='error')
+
+    # ------------------------------------------------------------ 版式页
+    def clog(self, s):
+        self.query_one('#compose-log', RichLog).write(s)
+
+    @on(Button.Pressed, '#lay-preview')
+    def lay_preview(self):
+        try:
+            L = self.layout_spec()
+        except Exception as e:
+            self.notify(str(e), severity='error'); return
+        self.clog('生成预览…')
+        self.preview_worker(self.out_dir(), L)
+
+    @on(Button.Pressed, '#lay-compose')
+    def lay_compose(self):
+        try:
+            path = self.save_layout()
+        except Exception as e:
+            self.notify(str(e), severity='error'); return
+        self.clog(f'版式已存：{path}；开始合成整段（流式，按视频长度需要几分钟）…')
+        self.compose_worker(self.out_dir(), path)
+
+    @on(Button.Pressed, '#lay-save')
+    def lay_save(self):
+        try:
+            p = self.save_layout()
+        except Exception as e:
+            self.notify(str(e), severity='error'); return
+        self.clog(f'版式已存：{p}（命令行可用：maiig compose 输出目录 -l {p}）')
+        self.notify('版式已保存')
+
+    @work(thread=True, exclusive=True, group='compose')
+    def preview_worker(self, out, L):
+        try:
+            p = cp.preview(out, L)
+            self.call_from_thread(self.clog, f'预览：{p}')
+            if not open_path(p):
+                self.call_from_thread(self.clog, '（没能自动打开图片，请手动打开上面的路径）')
+        except Exception as e:
+            self.call_from_thread(self.clog, f'预览失败：{e}')
+
+    @work(thread=True, exclusive=True, group='compose')
+    def compose_worker(self, out, path):
+        try:
+            p = cp.compose(out, path, log=lambda s: self.call_from_thread(self.clog, s))
+            self.call_from_thread(self.notify, '合成完成', timeout=6)
+        except Exception as e:
+            self.call_from_thread(self.clog, f'合成失败：{e}')
 
     @work(thread=True, exclusive=True, group='metric')
     def measure_worker(self, d):

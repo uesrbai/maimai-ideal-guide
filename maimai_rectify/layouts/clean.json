@@ -1,0 +1,19 @@
+{
+ "_说明": "只排版不加效果：主画面居中，两侧纯色，不做焦点蒙版",
+ "canvas": {
+  "width": 1920,
+  "height": 1080
+ },
+ "background": {
+  "type": "color",
+  "color": "#0b0b12"
+ },
+ "main": {
+  "layer": "cabinet",
+  "fit": "height",
+  "edge_feather": 0
+ },
+ "focus": {
+  "shape": "none"
+ }
+}
