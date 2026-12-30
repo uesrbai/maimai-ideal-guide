@@ -192,7 +192,8 @@ class App:
             __version__, REPO_URL = '?', 'https://github.com/uesrbai/maimai-ideal-guide'
         upd = self.update_info or {}
         import updater
-        return dict(version=__version__, repo=REPO_URL, cores=parallel.jobs(), gpu=gpu, out_base=self.mgr.out_base,
+        import i18n
+        return dict(lang=i18n.get_lang(), langs=i18n.LANGS, version=__version__, repo=REPO_URL, cores=parallel.jobs(), gpu=gpu, out_base=self.mgr.out_base,
                     local=self.local_only, update=updater.describe(upd) if (upd.get('code') or upd.get('models')) else [],
                     home=os.path.expanduser('~'))
 
@@ -307,7 +308,9 @@ class Handler(BaseHTTPRequestHandler):
                 return self._err(404, '没有这个任务')
             with j.lock:
                 d = j.summary()
-                d['steps'] = [dict(key=k, **v) for k, v in j.steps.items()]
+                import i18n
+                d['steps'] = [dict(v, key=k, title=i18n.step_title(k, v['title']), desc=i18n.step_desc(k) or v.get('desc', ''))
+                              for k, v in j.steps.items()]
                 n = int(q.get('log', ['200'])[0])
                 d['log'] = list(j.log)[-n:]
                 d['results'] = j.results or outputs_of(j.out)
@@ -395,6 +398,13 @@ class Handler(BaseHTTPRequestHandler):
                 except Exception as e:
                     return self._err(500, f'失败：{e}')
                 return self._send(200, dict(ok=True, file=os.path.relpath(p, j.out)))
+        if path == '/api/lang':
+            import i18n
+            try:
+                i18n.set_lang(data.get('lang', ''))
+            except ValueError:
+                return self._err(400, 'zh / ja / en')
+            return self._send(200, dict(ok=True, lang=i18n.get_lang()))
         if path == '/api/update':
             return self._update()
         if path == '/api/shutdown':

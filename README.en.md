@@ -48,6 +48,8 @@ The script first checks Python 3.10+, ffmpeg, maiig itself and the optional GPU 
 maiig goes into its own environment `~/.maiig/venv` and does not touch your system Python. If it finds an NVIDIA / AMD / Intel graphics card or an Apple M-series chip, it also offers the optional GPU-route inference component.
 When everything is in place it asks whether to open the **terminal interface** or the **web interface** (add `!`, e.g. `2!`, to remember the choice; `maiig ui --default ask` asks again every time); double-click it again any time. To check without installing, add `--check`.
 
+**Interface language**: Chinese / Japanese / English, following the system language by default. Change it with `maiig lang en` (`zh` / `ja`), the drop-down at the top right of the web interface, or Ctrl+L in the terminal interface; the installer and the .bat use it too.
+
 **Updates**: at start (at most every 12 hours) it checks GitHub for a new version and new models and asks before installing; `maiig update --auto auto` makes it automatic, `--auto off` disables the check.
 Update by hand any time with `maiig update`, or Ctrl+U in the interface. The program updates from GitHub's source archive (no git needed); models go to `~/.maiig/models/`.
 

@@ -13,6 +13,7 @@
   maiig layouts                 列出内置版式
   maiig mark 视频 [-o 输出目录]   画面框定位器：浏览器里手动标内框 / 外框 / 判定点 / 分区（之后 maiig run 会用它初始化）
   maiig web [--host 0.0.0.0]    打开网页界面（地址、端口打印在终端里；局域网 / frp / 域名访问要口令）
+  maiig lang zh|ja|en           界面语言：中文 / 日本語 / English（默认跟系统）
   maiig update [--check]        更新程序和模型（从 GitHub）；--auto auto 以后启动时自动更新
   maiig contribute 输出目录      把结果打成训练数据贡献包（帮助改进模型；只在本机生成，不上传）
   maiig pack 输出目录 [-o 包.zip] 打包分析包（标注 + 标注帧对照图 + 缩略图 + 日志，不含整段视频），发给开发者改进算法
@@ -222,11 +223,12 @@ def choose_ui():
         return 0
     if not sys.stdin.isatty():                  # 没有可交互的终端（被别的程序调用）：直接开终端界面
         return open_tui()
-    print('maiig：舞萌DX录像防抖 / 正视角还原')
-    print('  1. 终端界面：就在这个窗口里操作（键盘、鼠标都能用）')
-    print('  2. 网页界面：在浏览器里打开，界面更直观；加 --host 0.0.0.0 还能给手机、局域网用（maiig web --host 0.0.0.0）')
+    from i18n import t
+    print(t('choose_title'))
+    print(t('choose_1'))
+    print(t('choose_2'))
     try:
-        a = input('选哪个？输入 1 或 2，直接回车 = 1；后面加 ! 以后都用它（例如 2!）：').strip()
+        a = input(t('choose_ask')).strip()
     except (EOFError, KeyboardInterrupt):
         print()
         return 0
@@ -235,7 +237,7 @@ def choose_ui():
     choice = 'web' if a in ('2', 'web', 'w', '网页') else 'tui'
     if remember and updater:
         updater.set_config(ui=choice)
-        print(f'记住了：以后直接打开{"网页" if choice == "web" else "终端"}界面（改回每次都问：maiig ui --default ask）')
+        print(t('choose_saved', x=t('ui_web') if choice == 'web' else t('ui_tui')))
     if choice == 'web':
         import web
         web.serve()
@@ -306,6 +308,8 @@ def main(argv=None):
     wb.add_argument('--out-base', default=None, help='成品保存在哪（默认 ./maiig_out）')
     wb.add_argument('--token', default=None, help='访问口令（--host 0.0.0.0 时不给就随机生成）')
     wb.add_argument('--no-browser', action='store_true')
+    lg = sub.add_parser('lang', help='界面语言 / 表示言語 / interface language')
+    lg.add_argument('lang', nargs='?', choices=['zh', 'ja', 'en'])
     up = sub.add_parser('update', help='更新程序和模型（从 GitHub）')
     up.add_argument('--check', action='store_true', help='只检查'); up.add_argument('--yes', action='store_true', help='不问直接更新')
     up.add_argument('--auto', choices=['ask', 'auto', 'off'], help='启动时：先问 / 自动更新 / 不检查')
@@ -333,6 +337,14 @@ def main(argv=None):
     if a.cmd == 'web':
         import web
         web.serve(a.host, a.port, a.out_base or os.path.join(os.getcwd(), 'maiig_out'), a.token, not a.no_browser)
+        return 0
+    if a.cmd == 'lang':
+        import i18n
+        if a.lang:
+            i18n.set_lang(a.lang)
+            print(i18n.t('lang_set', x=i18n.LANGS[a.lang]))
+        else:
+            print(f'{i18n.get_lang()}  ({"  ".join(f"{k}={v}" for k, v in i18n.LANGS.items())})')
         return 0
     if a.cmd == 'update':
         import updater

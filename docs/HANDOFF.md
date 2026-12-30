@@ -493,4 +493,7 @@ python stabilize.py sdr.mp4 lockJ.npz out_stab
      另加**自动重试**：某一步失败自动重试最多 2 次（间隔 5、10 秒，最后一次用一半的核），用户点停止的不重试；模拟第一次失败测过。
   2. 装好后新开 PowerShell 输入 `maiig` 找不到：安装时没加进 PATH。改为安装清单里的必需项：Windows 在 `~/.maiig/bin` 放 `maiig.cmd` 并写进用户环境变量 Path（并广播变更），Mac / Linux 在 `~/.local/bin` 放链接并在 shell 配置里加 PATH。
      Linux 实测新开 shell 能直接 `maiig`；Windows 写注册表那段没有实机测。已经装过的用户下次双击 `maiig.bat` 会在清单里看到这一项。
-
+- **三种语言（中 / 日 / 英）**：`maimai_rectify/i18n.py`（选语言顺序：`MAIIG_LANG` → `maiig lang` 设置 → 系统语言 → 中文；步骤名称和说明、耗时、进度、路线说明），
+  `web/i18n.js`（网页，右上角切换，同时告诉服务端）、`tui_i18n.py`（终端界面，中文原文作键，Ctrl+L 切换、重开生效）、标点页内置词典、
+  `launcher/maiig_setup.py` 内置词典、`maiig.bat`（PowerShell 取 Windows 显示语言）/ `.command` / `.sh`（取 `$LANG`）。
+  测过：网页三种语言全流程截图无报错，终端界面英 / 日无头截图，安装检查日 / 英输出。终端界面的 F2 说明页、命令行 `--help` 和日志里的细节信息还是中文。

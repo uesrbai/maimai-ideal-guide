@@ -278,3 +278,10 @@ EDGE_FIX=edgefix.npz python render3.py ... screen_only ...  # 纯屏幕版
 ```
 python stabilize.py sdr.mp4 lockS.npz out_stab [--mode smooth|tripod] [--sigma 0.6] [--zoom auto]
 ```
+
+## v22：三种语言
+
+- `maiig lang zh|ja|en`；网页右上角下拉框；终端界面 Ctrl+L。默认跟系统语言。
+- 新增 `maimai_rectify/i18n.py`、`maimai_rectify/tui_i18n.py`、`maimai_rectify/web/i18n.js`；安装脚本和三个启动脚本都按语言显示。
+- 加新界面文字时：网页加到 `web/i18n.js` 三种语言；终端界面写中文、外面包 `tr()`，在 `tui_i18n.py` 补日 / 英。
+

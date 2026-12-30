@@ -19,11 +19,12 @@ from textual.widgets import (Button, Checkbox, ContentSwitcher, DataTable, Direc
 from textual.widgets.option_list import Option
 
 import pipeline as pl
+from tui_i18n import tr
 import compose as cp
 import json
 
 VIDEO_EXT = ('.mov', '.mp4', '.m4v', '.mkv', '.avi', '.mts')
-ICON = {'wait': '·', 'skip': '↷ 跳过', 'run': '▶ 进行中', 'done': '✓ 完成', 'fail': '✗ 失败', 'fallback': '! 用了退路'}
+ICON = {'wait': '·', 'skip': tr('↷ 跳过'), 'run': tr('▶ 进行中'), 'done': tr('✓ 完成'), 'fail': tr('✗ 失败'), 'fallback': tr('! 用了退路')}
 
 HELP = """\
 # maiig 使用说明
@@ -79,7 +80,7 @@ class VideoTree(DirectoryTree):
 
 class PickVideo(ModalScreen):
     """选视频文件的弹窗。"""
-    BINDINGS = [Binding('escape', 'dismiss_none', '取消')]
+    BINDINGS = [Binding('escape', 'dismiss_none', tr('取消'))]
 
     def __init__(self, start):
         super().__init__()
@@ -87,12 +88,12 @@ class PickVideo(ModalScreen):
 
     def compose(self) -> ComposeResult:
         with Vertical(id='picker'):
-            yield Label('选择视频文件（回车或双击选中，Esc 取消）')
-            yield Input(value=self.start, placeholder='目录', id='picker-dir')
+            yield Label(tr('选择视频文件（回车或双击选中，Esc 取消）'))
+            yield Input(value=self.start, placeholder=tr('目录'), id='picker-dir')
             yield VideoTree(self.start, id='picker-tree')
             with HorizontalScroll(classes='row'):
-                yield Button('上一级', id='picker-up')
-                yield Button('取消', id='picker-cancel')
+                yield Button(tr('上一级'), id='picker-up')
+                yield Button(tr('取消'), id='picker-cancel')
 
     def action_dismiss_none(self):
         self.dismiss(None)
@@ -122,7 +123,7 @@ class PickVideo(ModalScreen):
 class MaiigApp(App):
     TITLE = 'maiig'
     ENABLE_COMMAND_PALETTE = False
-    SUB_TITLE = '舞萌DX录像防抖 / 正视角还原'
+    SUB_TITLE = tr('舞萌DX录像防抖 / 正视角还原')
     CSS = """
     #menu { width: 22; border: round $primary; }
     #main { padding: 0 1; }
@@ -147,8 +148,8 @@ class MaiigApp(App):
     PickVideo { align: center middle; }
     .hint { color: $text-muted; margin: 0 0 1 0; }
     """
-    BINDINGS = [Binding('q', 'quit', '退出'), Binding('f2', 'show_help', '使用说明'),
-                Binding('ctrl+o', 'open_out', '打开输出目录'), Binding('ctrl+u', 'update', '检查更新')]
+    BINDINGS = [Binding('q', 'quit', tr('退出')), Binding('f2', 'show_help', tr('使用说明')),
+                Binding('ctrl+o', 'open_out', tr('打开输出目录')), Binding('ctrl+u', 'update', tr('检查更新')), Binding('ctrl+l', 'next_lang', tr('语言'))]
 
     def __init__(self, video=''):
         super().__init__()
@@ -161,127 +162,127 @@ class MaiigApp(App):
     def compose(self) -> ComposeResult:
         yield Header()
         with Horizontal():
-            yield OptionList(Option('一键出片', id='run'), Option('单步执行', id='single'),
-                             Option('检查与指标', id='metric'), Option('环境检查', id='env'),
-                             Option('版式与蒙版', id='layout'), Option('使用说明', id='help'), id='menu')
+            yield OptionList(Option(tr('一键出片'), id='run'), Option(tr('单步执行'), id='single'),
+                             Option(tr('检查与指标'), id='metric'), Option(tr('环境检查'), id='env'),
+                             Option(tr('版式与蒙版'), id='layout'), Option(tr('使用说明'), id='help'), id='menu')
             with ContentSwitcher(initial='run', id='main'):
                 with VerticalScroll(id='run'):
                     with HorizontalScroll(classes='row'):
-                        yield Label('视频')
-                        yield Input(value=self.init_video, placeholder='视频文件路径（.mov / .mp4）', id='video')
-                        yield Button('浏览', id='browse')
+                        yield Label(tr('视频'))
+                        yield Input(value=self.init_video, placeholder=tr('视频文件路径（.mov / .mp4）'), id='video')
+                        yield Button(tr('浏览'), id='browse')
                     with HorizontalScroll(classes='row'):
-                        yield Label('输出目录')
-                        yield Input(placeholder='默认：./maiig_out/<视频名>', id='out')
+                        yield Label(tr('输出目录'))
+                        yield Input(placeholder=tr('默认：./maiig_out/<视频名>'), id='out')
                     with HorizontalScroll(classes='row'):
-                        yield Label('成品')
-                        yield Checkbox('防抖版', True, id='m-stab')
-                        yield Checkbox('回正机台版', True, id='m-cabinet')
-                        yield Checkbox('纯屏幕版', False, id='m-screen')
-                        yield Checkbox('版式合成版', False, id='m-compose')
+                        yield Label(tr('成品'))
+                        yield Checkbox(tr('防抖版'), True, id='m-stab')
+                        yield Checkbox(tr('回正机台版'), True, id='m-cabinet')
+                        yield Checkbox(tr('纯屏幕版'), False, id='m-screen')
+                        yield Checkbox(tr('版式合成版'), False, id='m-compose')
                     with HorizontalScroll(classes='row'):
-                        yield Label('选项')
-                        yield Checkbox('回正机台版带歌曲屏', True, id='song')
-                        yield Checkbox('全部重做', False, id='force')
+                        yield Label(tr('选项'))
+                        yield Checkbox(tr('回正机台版带歌曲屏'), True, id='song')
+                        yield Checkbox(tr('全部重做'), False, id='force')
                     with HorizontalScroll(classes='row'):
-                        yield Label('路线')
-                        yield Select([('自动（有模型且有 GPU 用模型）', 'auto'), ('CPU：传统算法', 'cpu'), ('GPU：关键点模型', 'gpu'),
-                                      ('YOLO：YOLO-pose 模型（可选）', 'yolo')],
+                        yield Label(tr('路线'))
+                        yield Select([(tr('自动（有模型且有 GPU 用模型）'), 'auto'), (tr('CPU：传统算法'), 'cpu'), (tr('GPU：关键点模型'), 'gpu'),
+                                      (tr('YOLO：YOLO-pose 模型（可选）'), 'yolo')],
                                      value='auto', allow_blank=False, id='backend')
                     with HorizontalScroll(classes='row'):
-                        yield Button('开始', variant='success', id='start')
-                        yield Button('停止', variant='error', id='stop', disabled=True)
-                        yield Button('打开输出目录', id='open')
-                        yield Button('画面框定位器', id='marker')
-                        yield Button('打包分析包', id='pack')
-                        yield Button('贡献数据', id='contrib')
+                        yield Button(tr('开始'), variant='success', id='start')
+                        yield Button(tr('停止'), variant='error', id='stop', disabled=True)
+                        yield Button(tr('打开输出目录'), id='open')
+                        yield Button(tr('画面框定位器'), id='marker')
+                        yield Button(tr('打包分析包'), id='pack')
+                        yield Button(tr('贡献数据'), id='contrib')
                     yield Static('', id='status')
                     yield DataTable(id='steps', cursor_type='none', zebra_stripes=True)
                     yield RichLog(id='log', wrap=True, markup=False, max_lines=5000)
                 with Vertical(id='single'):
-                    yield Static('用“一键出片”页填好的视频和输出目录，只跑选中的一步（前面的步骤要已经跑过）。', classes='hint')
+                    yield Static(tr('用“一键出片”页填好的视频和输出目录，只跑选中的一步（前面的步骤要已经跑过）。'), classes='hint')
                     with HorizontalScroll(classes='row'):
-                        yield Label('步骤')
+                        yield Label(tr('步骤'))
                         yield Select([(f'{k}  {t}', k) for k, t in pl.step_list()], allow_blank=False, id='step-select')
-                        yield Button('运行这一步', variant='primary', id='run-one')
-                    yield Static('运行后切回“一键出片”页看进度和日志。', classes='hint')
+                        yield Button(tr('运行这一步'), variant='primary', id='run-one')
+                    yield Static(tr('运行后切回“一键出片”页看进度和日志。'), classes='hint')
                 with Vertical(id='layout'):
-                    yield Static('把已出好的成品排进画布：焦点内清晰，焦点外模糊/压暗/着色（不裁画面），可加自定义蒙版、画中画、贴图。'
-                                 '改完点“预览一帧”看效果，满意再“合成整段”。“一键出片”勾选“版式合成版”也用这里的设置。', classes='hint')
+                    yield Static(tr('把已出好的成品排进画布：焦点内清晰，焦点外模糊/压暗/着色（不裁画面），可加自定义蒙版、画中画、贴图。'
+                                 '改完点“预览一帧”看效果，满意再“合成整段”。“一键出片”勾选“版式合成版”也用这里的设置。'), classes='hint')
                     with VerticalScroll():
                         with HorizontalScroll(classes='row'):
-                            yield Label('版式', classes='wide')
-                            yield Select([(n, n) for n in cp.presets()] + [('自定义 JSON 文件', '__file__')],
+                            yield Label(tr('版式'), classes='wide')
+                            yield Select([(n, n) for n in cp.presets()] + [(tr('自定义 JSON 文件'), '__file__')],
                                          value='chart_landscape', allow_blank=False, id='lay-preset')
-                            yield Input(placeholder='自定义版式 JSON 路径（选“自定义 JSON 文件”时用）', id='lay-file')
+                            yield Input(placeholder=tr('自定义版式 JSON 路径（选“自定义 JSON 文件”时用）'), id='lay-file')
                         with HorizontalScroll(classes='row'):
-                            yield Label('画布', classes='wide')
-                            yield Select([('跟随版式', ''), ('横屏 1920×1080', '1920x1080'), ('竖屏 1080×1920', '1080x1920'),
-                                          ('方形 1080×1080', '1080x1080'), ('横屏 3840×2160', '3840x2160')],
+                            yield Label(tr('画布'), classes='wide')
+                            yield Select([(tr('跟随版式'), ''), (tr('横屏 1920×1080'), '1920x1080'), (tr('竖屏 1080×1920'), '1080x1920'),
+                                          (tr('方形 1080×1080'), '1080x1080'), (tr('横屏 3840×2160'), '3840x2160')],
                                          value='', allow_blank=False, id='lay-canvas')
-                            yield Label('主画面', classes='wide')
-                            yield Select([('跟随版式', ''), ('回正机台版', 'cabinet'), ('防抖版', 'stab'), ('纯屏幕版', 'screen')],
+                            yield Label(tr('主画面'), classes='wide')
+                            yield Select([(tr('跟随版式'), ''), (tr('回正机台版'), 'cabinet'), (tr('防抖版'), 'stab'), (tr('纯屏幕版'), 'screen')],
                                          value='', allow_blank=False, id='lay-main')
                         with HorizontalScroll(classes='row'):
-                            yield Label('焦点形状', classes='wide')
-                            yield Select([('跟随版式', ''), ('圆', 'circle'), ('椭圆', 'ellipse'), ('圆角矩形', 'roundrect'),
-                                          ('自定义蒙版图片', 'image'), ('不加', 'none')], value='', allow_blank=False, id='lay-shape')
-                            yield Label('大小', classes='wide')
-                            yield Input(placeholder='如 2.15', id='lay-radius', classes='short')
-                            yield Label('羽化', classes='wide')
-                            yield Input(placeholder='如 0.25', id='lay-feather', classes='short')
+                            yield Label(tr('焦点形状'), classes='wide')
+                            yield Select([(tr('跟随版式'), ''), (tr('圆'), 'circle'), (tr('椭圆'), 'ellipse'), (tr('圆角矩形'), 'roundrect'),
+                                          (tr('自定义蒙版图片'), 'image'), (tr('不加'), 'none')], value='', allow_blank=False, id='lay-shape')
+                            yield Label(tr('大小'), classes='wide')
+                            yield Input(placeholder=tr('如 2.15'), id='lay-radius', classes='short')
+                            yield Label(tr('羽化'), classes='wide')
+                            yield Input(placeholder=tr('如 0.25'), id='lay-feather', classes='short')
                         with HorizontalScroll(classes='row'):
-                            yield Label('区域外模糊', classes='wide')
-                            yield Input(placeholder='如 0.012', id='lay-oblur', classes='short')
-                            yield Label('压暗', classes='wide')
-                            yield Input(placeholder='0~1，如 0.75', id='lay-odim', classes='short')
-                            yield Label('去色', classes='wide')
+                            yield Label(tr('区域外模糊'), classes='wide')
+                            yield Input(placeholder=tr('如 0.012'), id='lay-oblur', classes='short')
+                            yield Label(tr('压暗'), classes='wide')
+                            yield Input(placeholder=tr('0~1，如 0.75'), id='lay-odim', classes='short')
+                            yield Label(tr('去色'), classes='wide')
                             yield Input(placeholder='0~1', id='lay-odesat', classes='short')
                         with HorizontalScroll(classes='row'):
-                            yield Label('区域外着色', classes='wide')
-                            yield Input(placeholder='颜色，如 #5020a0', id='lay-tint', classes='short')
-                            yield Label('着色强度', classes='wide')
+                            yield Label(tr('区域外着色'), classes='wide')
+                            yield Input(placeholder=tr('颜色，如 #5020a0'), id='lay-tint', classes='short')
+                            yield Label(tr('着色强度'), classes='wide')
                             yield Input(placeholder='0~1', id='lay-tinta', classes='short')
-                            yield Label('换成图片', classes='wide')
-                            yield Input(placeholder='区域外整块换成这张图（可空）', id='lay-oimg')
+                            yield Label(tr('换成图片'), classes='wide')
+                            yield Input(placeholder=tr('区域外整块换成这张图（可空）'), id='lay-oimg')
                         with HorizontalScroll(classes='row'):
-                            yield Label('自定义蒙版', classes='wide')
-                            yield Input(placeholder='蒙版 PNG：白=焦点、黑=区域外（焦点形状选“自定义蒙版图片”）', id='lay-mask')
+                            yield Label(tr('自定义蒙版'), classes='wide')
+                            yield Input(placeholder=tr('蒙版 PNG：白=焦点、黑=区域外（焦点形状选“自定义蒙版图片”）'), id='lay-mask')
                         with HorizontalScroll(classes='row'):
-                            yield Checkbox('纯屏幕画中画', False, id='lay-pip')
-                            yield Label('框图', classes='wide')
-                            yield Input(placeholder='带透明洞的 PNG（可空，默认白边圆形）', id='lay-frame')
+                            yield Checkbox(tr('纯屏幕画中画'), False, id='lay-pip')
+                            yield Label(tr('框图'), classes='wide')
+                            yield Input(placeholder=tr('带透明洞的 PNG（可空，默认白边圆形）'), id='lay-frame')
                         with HorizontalScroll(classes='row'):
-                            yield Label('谱面视频', classes='wide')
-                            yield Input(placeholder='左侧槽位：外部谱面示意视频（按音频自动对齐时间线；可空=纯屏幕画中画）', id='lay-chart')
-                            yield Label('偏移(秒)', classes='wide')
-                            yield Input(placeholder='空=自动', id='lay-chart-off', classes='short')
+                            yield Label(tr('谱面视频'), classes='wide')
+                            yield Input(placeholder=tr('左侧槽位：外部谱面示意视频（按音频自动对齐时间线；可空=纯屏幕画中画）'), id='lay-chart')
+                            yield Label(tr('偏移(秒)'), classes='wide')
+                            yield Input(placeholder=tr('空=自动'), id='lay-chart-off', classes='short')
                         with HorizontalScroll(classes='row'):
-                            yield Label('右侧素材', classes='wide')
-                            yield Input(placeholder='右侧槽位：图片或视频（可空=保持默认）', id='lay-right')
+                            yield Label(tr('右侧素材'), classes='wide')
+                            yield Input(placeholder=tr('右侧槽位：图片或视频（可空=保持默认）'), id='lay-right')
                         with HorizontalScroll(classes='row'):
-                            yield Label('贴图', classes='wide')
-                            yield Input(placeholder='PNG 贴图（可空）', id='lay-sticker')
-                            yield Select([('右上', 'tr'), ('左上', 'tl'), ('右下', 'br'), ('左下', 'bl')], value='tr',
+                            yield Label(tr('贴图'), classes='wide')
+                            yield Input(placeholder=tr('PNG 贴图（可空）'), id='lay-sticker')
+                            yield Select([(tr('右上'), 'tr'), (tr('左上'), 'tl'), (tr('右下'), 'br'), (tr('左下'), 'bl')], value='tr',
                                          allow_blank=False, id='lay-sticker-pos')
                         with HorizontalScroll(classes='row'):
-                            yield Button('预览一帧', variant='primary', id='lay-preview')
-                            yield Button('合成整段', variant='success', id='lay-compose')
-                            yield Button('另存版式', id='lay-save')
+                            yield Button(tr('预览一帧'), variant='primary', id='lay-preview')
+                            yield Button(tr('合成整段'), variant='success', id='lay-compose')
+                            yield Button(tr('另存版式'), id='lay-save')
                         yield RichLog(id='compose-log', wrap=True, markup=False)
                 with Vertical(id='metric'):
-                    yield Static('独立稳定性指标：只看成品画面（不读锁定文件），量高频抖动（px，按 1080 宽换算）。', classes='hint')
+                    yield Static(tr('独立稳定性指标：只看成品画面（不读锁定文件），量高频抖动（px，按 1080 宽换算）。'), classes='hint')
                     with HorizontalScroll(classes='row'):
-                        yield Label('输出目录')
-                        yield Input(placeholder='一键出片的输出目录', id='metric-dir')
-                        yield Button('测量', variant='primary', id='measure')
+                        yield Label(tr('输出目录'))
+                        yield Input(placeholder=tr('一键出片的输出目录'), id='metric-dir')
+                        yield Button(tr('测量'), variant='primary', id='measure')
                     yield RichLog(id='metric-log', wrap=True, markup=False)
                 with Vertical(id='env'):
                     with HorizontalScroll(classes='row'):
-                        yield Button('重新检查', id='env-refresh')
+                        yield Button(tr('重新检查'), id='env-refresh')
                     yield DataTable(id='env-table', cursor_type='none')
-                    yield Static('缺 ffmpeg：Mac 用 brew install ffmpeg，Windows 去 ffmpeg.org 下载并加入 PATH，'
-                                 'Linux 用 apt install ffmpeg。缺 Python 包：pip install maimai-ideal-guide 会自动装。',
+                    yield Static(tr('缺 ffmpeg：Mac 用 brew install ffmpeg，Windows 去 ffmpeg.org 下载并加入 PATH，'
+                                 'Linux 用 apt install ffmpeg。缺 Python 包：pip install maimai-ideal-guide 会自动装。'),
                                  classes='hint')
                 with VerticalScroll(id='help'):
                     yield Markdown(HELP)
@@ -290,15 +291,15 @@ class MaiigApp(App):
     def on_mount(self):
         self.update_check()
         t = self.query_one('#steps', DataTable)
-        t.add_column('步骤', key='title', width=30)
-        t.add_column('状态', key='state', width=10)
-        t.add_column('预计 / 进度', key='info', width=34)
-        t.add_column('这一步在做什么', key='desc')
+        t.add_column(tr('步骤'), key='title', width=30)
+        t.add_column(tr('状态'), key='state', width=10)
+        t.add_column(tr('预计 / 进度'), key='info', width=34)
+        t.add_column(tr('这一步在做什么'), key='desc')
         self.fill_steps()
         e = self.query_one('#env-table', DataTable)
-        e.add_column('项目', key='k', width=16)
+        e.add_column(tr('项目'), key='k', width=16)
         e.add_column('', key='ok', width=3)
-        e.add_column('说明', key='v')
+        e.add_column(tr('说明'), key='v')
         self.refresh_env()
         if self.init_video:
             self.video_changed(self.init_video)
@@ -316,7 +317,7 @@ class MaiigApp(App):
         if preset == '__file__':
             f = os.path.expanduser(q('#lay-file').value.strip())
             if not os.path.isfile(f):
-                raise FileNotFoundError(f'找不到版式文件：{f}')
+                raise FileNotFoundError(f'{tr("找不到版式文件：")}{f}')
             L, base = cp.load_layout(f)
         else:
             L, base = cp.load_layout(preset)
@@ -413,14 +414,14 @@ class MaiigApp(App):
             est, total, note = pl.plan(v, self.out_dir(), self.modes() or ('stab',), self.query_one('#backend', Select).value,
                                        self.query_one('#song', Checkbox).value)
         except Exception as e:
-            self.call_from_thread(self.query_one('#status', Static).update, f'预估失败：{e}')
+            self.call_from_thread(self.query_one('#status', Static).update, f'{tr("预估失败：")}{e}')
             return
 
         def apply():
             t = self.query_one('#steps', DataTable)
             for k, e in est.items():
                 try:
-                    t.update_cell(k, 'info', '已完成，会跳过' if e is None else f'预计 约 {pl.fmt_dur(e)}')
+                    t.update_cell(k, 'info', tr('已完成，会跳过') if e is None else f'{tr("预计 约 ")}{pl.fmt_dur(e)}')
                 except Exception:
                     pass
             self.query_one('#status', Static).update(note)
@@ -455,7 +456,7 @@ class MaiigApp(App):
         t = self.query_one('#steps', DataTable)
         try:
             if state == 'estimate':                    # 开始前：预计耗时
-                t.update_cell(key, 'info', f'预计 {info}')
+                t.update_cell(key, 'info', f'{tr("预计 ")}{info}')
                 return
             if state != 'progress':
                 t.update_cell(key, 'state', ICON.get(state, state))
@@ -463,7 +464,7 @@ class MaiigApp(App):
         except Exception:
             pass
         if state == 'run':
-            self.query_one('#status', Static).update(f'进行中：{dict(pl.step_list(backend=self.backend())).get(key, key)}')
+            self.query_one('#status', Static).update(f'{tr("进行中：")}{dict(pl.step_list(backend=self.backend())).get(key, key)}')
 
     def log_line(self, s):
         self.query_one('#log', RichLog).write(s)
@@ -479,7 +480,7 @@ class MaiigApp(App):
         out = self.query_one('#out', Input)
         if v and not out.value.strip():
             from cli import default_out
-            out.placeholder = f'默认：{default_out(os.path.expanduser(v))}'
+            out.placeholder = f'{tr("默认：")}{default_out(os.path.expanduser(v))}'
 
     # ------------------------------------------------------------ 事件
     @on(OptionList.OptionSelected, '#menu')
@@ -523,57 +524,57 @@ class MaiigApp(App):
         for p in self.procs:
             if p.poll() is None:
                 p.terminate()
-        self.log_line('[停止] 已请求停止；下次点开始会从没完成的步骤继续')
+        self.log_line(tr('[停止] 已请求停止；下次点开始会从没完成的步骤继续'))
 
     @on(Button.Pressed, '#open')
     def action_open_out(self):
         d = self.out_dir()
         if not open_path(d):
-            self.notify(f'输出目录还不存在：{d}', severity='warning')
+            self.notify(f'{tr("输出目录还不存在：")}{d}', severity='warning')
 
     @on(Button.Pressed, '#marker')
     def open_marker(self):
         v = self.video()
         if not v or not os.path.exists(v):
-            self.notify('先填视频路径', severity='warning'); return
+            self.notify(tr('先填视频路径'), severity='warning'); return
         import marker
         if getattr(self, '_marker_srv', None) is not None:
             self._marker_srv[0].shutdown()
         try:
             self._marker_srv = marker.serve(v, self.out_dir(), open_browser=True, log=self.log_line, block=False)
         except Exception as e:
-            self.notify(f'定位器启动失败：{e}', severity='error'); return
-        self.log_line('[定位器] 浏览器里按住 I / O / D / R 再点鼠标左键标注；标完回来点“开始”，会用标注初始化')
+            self.notify(f'{tr("定位器启动失败：")}{e}', severity='error'); return
+        self.log_line(tr('[定位器] 浏览器里按住 I / O / D / R 再点鼠标左键标注；标完回来点“开始”，会用标注初始化'))
 
     @on(Button.Pressed, '#contrib')
     def make_contrib(self):
         d = self.out_dir()
         if not os.path.exists(os.path.join(d, 'work', 'lockJ.npz')):
-            self.notify('先跑完一次“开始”，再贡献数据', severity='warning'); return
+            self.notify(tr('先跑完一次“开始”，再贡献数据'), severity='warning'); return
         self.contrib_worker(d)
 
     @work(thread=True, exclusive=True, group='contrib')
     def contrib_worker(self, d):
         import kp_data
-        lg = lambda s: self.call_from_thread(self.log_line, f'[贡献] {s}')
+        lg = lambda s: self.call_from_thread(self.log_line, f'{tr("[贡献] ")}{s}')
         try:
             pack = kp_data.contribution_pack(d, log=lg)
             kp_data.open_submit_page(pack, log=lg)
-            self.call_from_thread(self.notify, '贡献包已生成，浏览器里打开了提交页面：先看一眼包里的画面，再把 zip 拖进去提交', timeout=20)
+            self.call_from_thread(self.notify, tr('贡献包已生成，浏览器里打开了提交页面：先看一眼包里的画面，再把 zip 拖进去提交'), timeout=20)
         except Exception as e:
-            self.call_from_thread(self.notify, f'生成失败：{e}', severity='error')
+            self.call_from_thread(self.notify, f'{tr("生成失败：")}{e}', severity='error')
 
     @on(Button.Pressed, '#pack')
     def make_pack(self):
         d = self.out_dir()
         if not os.path.isdir(d):
-            self.notify(f'输出目录还不存在：{d}', severity='warning'); return
+            self.notify(f'{tr("输出目录还不存在：")}{d}', severity='warning'); return
         import marker
         try:
             p = marker.pack(d, video=self.video() or None, log=self.log_line)
-            self.notify(f'分析包：{p}')
+            self.notify(f'{tr("分析包：")}{p}')
         except Exception as e:
-            self.notify(f'打包失败：{e}', severity='error')
+            self.notify(f'{tr("打包失败：")}{e}', severity='error')
 
     # ------------------------------------------------------------ 更新
     @work(thread=True, exclusive=True, group='update')
@@ -590,7 +591,7 @@ class MaiigApp(App):
             updater.mark_checked()
         except Exception as e:
             if force:
-                self.call_from_thread(self.notify, f'检查更新失败：{e}', severity='warning')
+                self.call_from_thread(self.notify, f'{tr("检查更新失败：")}{e}', severity='warning')
             return
         if info.get('error'):
             if force:
@@ -598,15 +599,22 @@ class MaiigApp(App):
             return
         if not info['code'] and not info['models']:
             if force:
-                self.call_from_thread(self.notify, '已是最新')
+                self.call_from_thread(self.notify, tr('已是最新'))
             return
         self._update_info = info
         msg = '；'.join(updater.describe(info))
         if mode == 'auto' and not force:
-            self.call_from_thread(self.notify, msg + '。正在自动更新…', timeout=8)
+            self.call_from_thread(self.notify, msg + tr('。正在自动更新…'), timeout=8)
             self.do_update()
         else:
-            self.call_from_thread(self.notify, msg + '。按 Ctrl+U 更新', timeout=20)
+            self.call_from_thread(self.notify, msg + tr('。按 Ctrl+U 更新'), timeout=20)
+
+    def action_next_lang(self):
+        import i18n
+        order = ['zh', 'ja', 'en']
+        nxt = order[(order.index(i18n.get_lang()) + 1) % 3]
+        i18n.set_lang(nxt)
+        self.notify(tr('界面语言已改为：') + i18n.LANGS[nxt] + tr('（重新打开 maiig 后整个界面都会换过来）'), timeout=6)
 
     def action_update(self):
         if getattr(self, '_update_info', None):
@@ -618,16 +626,16 @@ class MaiigApp(App):
     def do_update(self):
         import updater
         info = self._update_info
-        lg = lambda s: self.call_from_thread(self.log_line, f'[更新] {s}')
+        lg = lambda s: self.call_from_thread(self.log_line, f'{tr("[更新] ")}{s}')
         if info['models']:
             updater.update_models(info, lg)
         if info['code']:
             if updater.update_code(info, lg):
-                self.call_from_thread(self.notify, '程序已更新：按 q 退出后重新打开 maiig 生效', timeout=30)
+                self.call_from_thread(self.notify, tr('程序已更新：按 q 退出后重新打开 maiig 生效'), timeout=30)
                 self._update_info = None
                 return
         self._update_info = None
-        self.call_from_thread(self.notify, '更新完成')
+        self.call_from_thread(self.notify, tr('更新完成'))
 
     @on(Button.Pressed, '#env-refresh')
     def _env(self):
@@ -638,7 +646,7 @@ class MaiigApp(App):
         d = os.path.expanduser(self.query_one('#metric-dir', Input).value.strip())
         log = self.query_one('#metric-log', RichLog)
         log.clear()
-        log.write(f'测量 {d} …（每个成品几秒到几分钟）')
+        log.write(f'{tr("测量 ")}{d}{tr(" …（每个成品几秒到几分钟）")}')
         self.measure_worker(d)
 
     def action_show_help(self):
@@ -647,15 +655,15 @@ class MaiigApp(App):
     # ------------------------------------------------------------ 后台任务
     def launch(self, only):
         if self.running:
-            self.notify('已经在运行了', severity='warning')
+            self.notify(tr('已经在运行了'), severity='warning')
             return
         v = self.video()
         if not v or not os.path.isfile(v):
-            self.notify('请先选择视频文件', severity='error')
+            self.notify(tr('请先选择视频文件'), severity='error')
             return
         modes = self.modes()
         if not modes:
-            self.notify('至少勾选一种成品', severity='error')
+            self.notify(tr('至少勾选一种成品'), severity='error')
             return
         self.fill_steps()
         self.query_one('#log', RichLog).clear()
@@ -671,7 +679,7 @@ class MaiigApp(App):
             try:
                 layout = self.save_layout()
             except Exception as e:
-                self.notify(f'版式有问题：{e}', severity='error')
+                self.notify(f'{tr("版式有问题：")}{e}', severity='error')
                 self.running = False
                 self.query_one('#start', Button).disabled = False
                 self.query_one('#run-one', Button).disabled = False
@@ -684,8 +692,8 @@ class MaiigApp(App):
     def pipeline_worker(self, video, out, modes, force, only, layout=None, backend=None, song_screen=True):
         t0 = time.time()
         cs = self.call_from_thread
-        cs(self.log_line, f'视频：{video}')
-        cs(self.log_line, f'输出：{out}')
+        cs(self.log_line, f'{tr("视频：")}{video}')
+        cs(self.log_line, f'{tr("输出：")}{out}')
         try:
             ok, res = pl.run(video, out, modes, force=force, only=only, layout=layout, backend=backend, song_screen=song_screen,
                              cancel=self.cancel,
@@ -694,7 +702,7 @@ class MaiigApp(App):
                              proc_holder=self.procs)
         except Exception as e:                       # 不让界面崩掉
             ok, res = False, {}
-            cs(self.log_line, f'[出错] {type(e).__name__}: {e}')
+            cs(self.log_line, f'{tr("[出错] ")}{type(e).__name__}: {e}')
         cs(self.finished, ok and not self.cancel.is_set(), res, time.time() - t0)
 
     def finished(self, ok, res, dt):
@@ -704,14 +712,14 @@ class MaiigApp(App):
         self.query_one('#stop', Button).disabled = True
         m, s = divmod(int(dt), 60)
         if ok:
-            self.query_one('#status', Static).update(f'完成，用时 {m} 分 {s} 秒')
+            self.query_one('#status', Static).update(f'{tr("完成，用时 ")}{m}{tr(" 分 ")}{s}{tr(" 秒")}')
             for k, r in res.items():
-                self.log_line(f'成品 {pl.OUTPUT_NAMES[k]}：{r["main"]}')
-                self.log_line(f'      对比视频：{r["compare"]}')
-            self.notify('完成！点“打开输出目录”看成品', timeout=8)
+                self.log_line(f'{tr("成品 ")}{pl.OUTPUT_NAMES[k]}：{r["main"]}')
+                self.log_line(f'{tr("      对比视频：")}{r["compare"]}')
+            self.notify(tr('完成！点“打开输出目录”看成品'), timeout=8)
         else:
-            self.query_one('#status', Static).update(f'没有完成（{m} 分 {s} 秒），见日志')
-            self.notify('没有完成，见日志', severity='error')
+            self.query_one('#status', Static).update(f'{tr("没有完成（")}{m}{tr(" 分 ")}{s}{tr(" 秒），见日志")}')
+            self.notify(tr('没有完成，见日志'), severity='error')
 
     # ------------------------------------------------------------ 版式页
     def clog(self, s):
@@ -723,7 +731,7 @@ class MaiigApp(App):
             L = self.layout_spec()
         except Exception as e:
             self.notify(str(e), severity='error'); return
-        self.clog('生成预览…')
+        self.clog(tr('生成预览…'))
         self.preview_worker(self.out_dir(), L)
 
     @on(Button.Pressed, '#lay-compose')
@@ -732,7 +740,7 @@ class MaiigApp(App):
             path = self.save_layout()
         except Exception as e:
             self.notify(str(e), severity='error'); return
-        self.clog(f'版式已存：{path}；开始合成整段（流式，按视频长度需要几分钟）…')
+        self.clog(f'{tr("版式已存：")}{path}{tr("；开始合成整段（流式，按视频长度需要几分钟）…")}')
         self.compose_worker(self.out_dir(), path)
 
     @on(Button.Pressed, '#lay-save')
@@ -741,26 +749,26 @@ class MaiigApp(App):
             p = self.save_layout()
         except Exception as e:
             self.notify(str(e), severity='error'); return
-        self.clog(f'版式已存：{p}（命令行可用：maiig compose 输出目录 -l {p}）')
-        self.notify('版式已保存')
+        self.clog(f'{tr("版式已存：")}{p}{tr("（命令行可用：maiig compose 输出目录 -l ")}{p}）')
+        self.notify(tr('版式已保存'))
 
     @work(thread=True, exclusive=True, group='compose')
     def preview_worker(self, out, L):
         try:
             p = cp.preview(out, L)
-            self.call_from_thread(self.clog, f'预览：{p}')
+            self.call_from_thread(self.clog, f'{tr("预览：")}{p}')
             if not open_path(p):
-                self.call_from_thread(self.clog, '（没能自动打开图片，请手动打开上面的路径）')
+                self.call_from_thread(self.clog, tr('（没能自动打开图片，请手动打开上面的路径）'))
         except Exception as e:
-            self.call_from_thread(self.clog, f'预览失败：{e}')
+            self.call_from_thread(self.clog, f'{tr("预览失败：")}{e}')
 
     @work(thread=True, exclusive=True, group='compose')
     def compose_worker(self, out, path):
         try:
             p = cp.compose(out, path, log=lambda s: self.call_from_thread(self.clog, s))
-            self.call_from_thread(self.notify, '合成完成', timeout=6)
+            self.call_from_thread(self.notify, tr('合成完成'), timeout=6)
         except Exception as e:
-            self.call_from_thread(self.clog, f'合成失败：{e}')
+            self.call_from_thread(self.clog, f'{tr("合成失败：")}{e}')
 
     @work(thread=True, exclusive=True, group='metric')
     def measure_worker(self, d):
@@ -771,7 +779,7 @@ class MaiigApp(App):
             try:
                 cmd_metric(d)
             except Exception as e:
-                print(f'出错：{e}')
+                print(f'{tr("出错：")}{e}')
         log = self.query_one('#metric-log', RichLog)
         for line in buf.getvalue().splitlines():
             self.call_from_thread(log.write, line)

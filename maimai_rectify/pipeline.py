@@ -44,9 +44,10 @@ def expand_modes(modes, layout=None):
 
 class Step:
     def __init__(self, key, title, outputs, inputs, cmd, optional_fail=False, group=None, sig=None):
-        self.key, self.title = key, title
+        import i18n
+        self.key, self.title = key, i18n.step_title(key, title)
         self.sig = sig                    # 影响结果的选项；变了就要重做（存在 <第一个输出>.sig）
-        self.desc = DESC.get(key, '')
+        self.desc = i18n.step_desc(key) or DESC.get(key, '')
         self.group = group                # 同一 group 的相邻步骤互不依赖，同时跑
         self.outputs, self.inputs = outputs, inputs
         self.cmd = cmd                    # callable(ctx) -> list[str] 或 python 函数（返回 None）
@@ -75,6 +76,18 @@ DESC = {
     'calibrate2': '细化后再校准一次，去掉剩下的整体偏差',
 }
 
+class _LocalDesc(dict):
+    """pl.DESC.get(key)：按当前界面语言给每一步的说明。"""
+    def get(self, k, d=''):
+        import i18n
+        return i18n.step_desc(k) or dict.get(self, k, d)
+
+    def __getitem__(self, k):
+        return self.get(k)
+
+
+DESC = _LocalDesc(DESC)
+
 # 耗时模型：(每帧秒数, 固定秒数, 是否随核数变快)，基准 = 4 核、720×1280；实测自 IMG_5142（4321 帧）
 COST = {
     'sdr': (0.0035, 2, False), 'track': (0.072, 30, False), 'calibrate': (0.0, 40, False), 'rescue': (0.006, 8, False),
@@ -102,12 +115,13 @@ def estimate(key, n, cores, w=720, h=1280, gpu=False):
 
 
 def fmt_dur(s):
+    import i18n
     s = int(round(s))
     if s < 60:
-        return f'{s} 秒'
+        return i18n.t('sec', n=s)
     if s < 3600:
-        return f'{s // 60} 分 {s % 60:02d} 秒' if s < 600 else f'{round(s / 60)} 分钟'
-    return f'{s // 3600} 小时 {round((s % 3600) / 60)} 分'
+        return i18n.t('min_sec', m=s // 60, s=s % 60) if s < 600 else i18n.t('min', m=round(s / 60))
+    return i18n.t('hour_min', h=s // 3600, m=round((s % 3600) / 60))
 
 
 class Progress:
@@ -138,6 +152,11 @@ class Progress:
         for d, t, lo, hi in self.parts.values():
             g = groups.setdefault((lo, hi), [0, 0]); g[0] += d; g[1] += t
         return max(lo + (hi - lo) * min(1.0, d / t) for (lo, hi), (d, t) in groups.items())
+
+
+def _t(key, **kw):
+    import i18n
+    return i18n.t(key, **kw)
 
 
 def _s(name):
@@ -175,17 +194,17 @@ def resolve_backend(backend):
     auto = 有 kpnet 模型且有 GPU 用模型，否则算法。返回 ('cpu'|'gpu'|'yolo', 说明)。"""
     backend = (backend or os.environ.get('MAIIG_BACKEND') or 'auto').lower()
     if backend == 'cpu':
-        return 'cpu', 'CPU 路线（传统算法）'
+        return 'cpu', _t('be_cpu')
     if backend == 'yolo':
         try:
             import kp_yolo
             yp = kp_yolo.default_yolo_path()
             import ultralytics  # noqa
         except Exception:
-            return 'cpu', 'YOLO 路线需要 ultralytics（pip install ultralytics），改用 CPU 路线'
+            return 'cpu', _t('be_yolo_noul')
         if not yp:
-            return 'cpu', 'YOLO 路线的模型不存在（先 maiig model yolo-train），改用 CPU 路线'
-        return 'yolo', f'YOLO 路线（{yp}）'
+            return 'cpu', _t('be_yolo_nomodel')
+        return 'yolo', _t('be_yolo', x=yp)
     try:
         import kpnet as kn
         mp = kn.default_model_path()
@@ -193,18 +212,18 @@ def resolve_backend(backend):
         mp = None
     if backend == 'gpu':
         if not mp:
-            return 'cpu', 'GPU 路线要求的关键点模型不存在，改用 CPU 路线（先 maiig model train）'
-        return 'gpu', f'GPU 路线（关键点模型 {mp}）'
+            return 'cpu', _t('be_gpu_nomodel')
+        return 'gpu', _t('be_gpu', x=mp)
     if not mp:
-        return 'cpu', 'CPU 路线（传统算法；没有关键点模型）'
+        return 'cpu', _t('be_cpu_nomodel')
     try:
         import onnxruntime as ort
         prov = [p for p in kn.ORT_ORDER if p in ort.get_available_providers()][0]
     except Exception:
         prov = 'CPUExecutionProvider'
     if prov == 'CPUExecutionProvider':
-        return 'cpu', 'CPU 路线（传统算法；有模型但没检测到 GPU，--backend gpu 可强制用模型）'
-    return 'gpu', f'GPU 路线（关键点模型，{prov}）'
+        return 'cpu', _t('be_cpu_nogpu')
+    return 'gpu', _t('be_gpu_prov', x=prov)
 
 
 def build_steps(video, out_dir, modes=('stab', 'cabinet', 'screen'), view_w=720, layout=None, media=None, backend='cpu',
@@ -436,7 +455,7 @@ def run(video, out_dir, modes=('stab', 'cabinet', 'screen'), force=False, only=N
             if st.key == 'cabinet' and song_screen:
                 e *= 1.2
             est[st.key] = e
-            on_step(st.key, 'estimate', '约 ' + fmt_dur(e))
+            on_step(st.key, 'estimate', _t('about', x=fmt_dur(e)))
 
     def total_left(running):
         """剩余时间：没开始的按预估（乘上已完成步骤的“实际 / 预估”比例），在跑的按进度；同组出片取最长的。"""
@@ -457,7 +476,7 @@ def run(video, out_dir, modes=('stab', 'cabinet', 'screen'), force=False, only=N
         tot = total_left({})
         log(f'[预计] 视频 {fmt_dur(dur)}（约 {nf} 帧，{vw}×{vh}），{J} 核，{"GPU" if gpu else "CPU"}；'
             f'要跑 {len(est)} 步，预计共约 {fmt_dur(tot)}（只是估计，跑起来会按实际速度修正）')
-        on_step('__total__', 'progress', f'预计共约 {fmt_dur(tot)}')
+        on_step('__total__', 'progress', _t('plan_total', x=fmt_dur(tot)))
 
     import threading
     lock = threading.Lock()
@@ -476,11 +495,11 @@ def run(video, out_dir, modes=('stab', 'cabinet', 'screen'), force=False, only=N
                     left = max(e - el, e * 0.05)
                     pct = int(min(95, 100 * el / e))
                 running[key] = left
-                on_step(key, 'progress', f'{pct}% · 已用 {fmt_dur(el)} · 剩约 {fmt_dur(left)}')
+                on_step(key, 'progress', _t('prog', pct=pct, el=fmt_dur(el), left=fmt_dur(left)))
             if track['running']:
                 names = '、'.join(v[3] for v in track['running'].values())
-                on_step('__total__', 'progress', f'进行中：{names} · 总共已用 {fmt_dur(now - track["t_all"])} · '
-                                                 f'全部剩约 {fmt_dur(total_left(running))}')
+                on_step('__total__', 'progress', _t('running', names=names, el=fmt_dur(now - track['t_all']),
+                                                     left=fmt_dur(total_left(running))))
 
     stop_tick = threading.Event()
 
@@ -512,7 +531,7 @@ def run(video, out_dir, modes=('stab', 'cabinet', 'screen'), force=False, only=N
             except Exception:                            # 记日志出问题也不能让流程中断
                 pass
         if not force and not only and up_to_date(st) and not (redo_after_sdr and st.key != 'sdr'):
-            on_step(st.key, 'skip', '已完成，跳过')
+            on_step(st.key, 'skip', _t('skip'))
             log(f'[跳过] {st.title}（已有结果）')
             return 'skip'
         missing = [p for p in st.inputs if not os.path.exists(p)]
@@ -538,7 +557,7 @@ def run(video, out_dir, modes=('stab', 'cabinet', 'screen'), force=False, only=N
                 attempt += 1
                 wait = 5 * attempt
                 log(f'[重试] {st.title}：失败了（退出码 {rc}），{wait} 秒后自动重试（第 {attempt}/{retries} 次）')
-                on_step(st.key, 'progress', f'失败，{wait} 秒后自动重试（第 {attempt}/{retries} 次）')
+                on_step(st.key, 'progress', _t('retry_now', w=wait, a=attempt, n=retries))
                 if attempt == retries and J > 1:          # 最后一次用一半的核，避开内存 / 资源不够
                     env = dict(env, MAIIG_JOBS=str(max(1, int(env.get('MAIIG_JOBS', J)) // 2)))
                 time.sleep(wait)
@@ -562,7 +581,7 @@ def run(video, out_dir, modes=('stab', 'cabinet', 'screen'), force=False, only=N
             return 'fail'
         if st.sig is not None:
             open(_sig_path(st), 'w').write(st.sig)
-        on_step(st.key, 'done', f'用时 {fmt_dur(dt)}')
+        on_step(st.key, 'done', _t('took', x=fmt_dur(dt)))
         log(f'[完成] {st.title}（用时 {fmt_dur(dt)}，预计 {fmt_dur(e)}）')
         return 'done'
 
@@ -636,8 +655,8 @@ def plan(video, out_dir, modes=('stab', 'cabinet', 'screen'), backend=None, song
         else:
             serial += e
     total = serial + sum(groups.values())
-    note = (f'视频 {fmt_dur(dur)}（约 {nf} 帧，{vw}×{vh}），{J} 核，{why}：'
-            + (f'要跑 {len(run_)} 步，预计共约 {fmt_dur(total)}' if run_ else '全部已完成'))
+    note = _t('plan_note', dur=fmt_dur(dur), nf=nf, w=vw, h=vh, j=J, why=why,
+              tail=_t('plan_run', n=len(run_), x=fmt_dur(total)) if run_ else _t('plan_all_done'))
     return out, total, note
 
 

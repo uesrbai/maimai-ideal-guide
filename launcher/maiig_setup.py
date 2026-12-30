@@ -27,6 +27,70 @@ CHECK_ONLY = '--check' in sys.argv
 REQUIRED_ONLY = '--required' in sys.argv          # 启动脚本刚装完 Python 时用：必需的已经问过了，不再问
 PASS = [a for a in sys.argv[1:] if a not in ('--yes', '--check', '--required')]
 
+# ---------------------------------------------------------------- 三种语言（中文 / 日本語 / English）
+
+def _lang():
+    try:
+        sys.path.insert(0, os.path.join(REPO, 'maimai_rectify'))
+        import i18n
+        return i18n.get_lang()
+    except Exception:
+        return 'zh'
+
+
+LANG = _lang()
+MSG = {
+    'auto_yes': ('[自动：是]', '[自動：はい]', '[auto: yes]'),
+    'venv_fail': ('  建环境失败。Linux 上可能缺 python3-venv：sudo apt-get install python3-venv', '  環境の作成に失敗しました。Linux では python3-venv が必要かもしれません：sudo apt-get install python3-venv',
+                  '  Could not create the environment. On Linux you may need python3-venv: sudo apt-get install python3-venv'),
+    'install_fail': ('  安装失败，见上面的错误信息', '  インストールに失敗しました。上のエラーを確認してください', '  Installation failed; see the error above'),
+    'updated': ('已更新到最新版本', '最新版に更新しました', 'Updated to the latest version'),
+    'path_done': ('  已加进 PATH：{bin}（新开一个窗口就能直接输入 maiig）', '  PATH に追加しました：{bin}（新しいウィンドウで maiig と入力できます）',
+                  '  Added to PATH: {bin} (open a new window and type maiig)'),
+    'ff_hint_win': ('没有 winget：请从 https://www.gyan.dev/ffmpeg/builds/ 下载 ffmpeg 并加入 PATH', 'winget がありません：https://www.gyan.dev/ffmpeg/builds/ から ffmpeg を入手して PATH に追加してください',
+                    'No winget: download ffmpeg from https://www.gyan.dev/ffmpeg/builds/ and add it to PATH'),
+    'ff_hint_mac': ('没有 Homebrew：请先装 Homebrew（https://brew.sh）', 'Homebrew がありません：先に Homebrew（https://brew.sh）を入れてください', 'No Homebrew: install Homebrew first (https://brew.sh)'),
+    'ff_hint_linux': ('请用系统的包管理器安装 ffmpeg', 'システムのパッケージマネージャで ffmpeg を入れてください', 'Install ffmpeg with your system package manager'),
+    'ff_why': ('读写视频要用', '動画の読み書きに必要', 'needed to read and write video'),
+    'maiig_name': ('maiig 本体和依赖', 'maiig 本体と依存パッケージ', 'maiig and its dependencies'),
+    'maiig_why': ('numpy、scipy、opencv、textual，约 150 MB，装在单独的环境 {venv}（不影响系统 Python）', 'numpy・scipy・opencv・textual、約 150 MB。専用環境 {venv} に入れます（システムの Python には影響しません）',
+                  'numpy, scipy, opencv, textual, about 150 MB, in a separate environment {venv} (your system Python is untouched)'),
+    'path_name': ('把 maiig 加进 PATH', 'maiig を PATH に追加', 'Add maiig to PATH'),
+    'path_why': ('以后新开任何命令行窗口都能直接输入 maiig（改的是 {where}，只影响你这个用户）', '新しいコマンドウィンドウでいつでも maiig と入力できるようにします（{where} を変更、このユーザーだけ）',
+                 'type maiig in any new terminal window (changes {where}, for your user only)'),
+    'path_how': ('{bin} 加进 PATH', '{bin} を PATH に追加', 'add {bin} to PATH'),
+    'win_env': ('用户环境变量 Path', 'ユーザー環境変数 Path', 'the user Path environment variable'),
+    'gpu_name': ('GPU 推理组件 {pkg}', 'GPU 推論コンポーネント {pkg}', 'GPU inference component {pkg}'),
+    'gpu_why': ('检测到 {gpu}；模型路线要用，不装也能用 CPU 路线', '{gpu} を検出。モデルルートで使います（なくても CPU ルートは使えます）', 'detected {gpu}; used by the model route (the CPU route works without it)'),
+    'sep': ('：', '：', ': '),
+    'gpu_nvidia': ('NVIDIA 显卡', 'NVIDIA GPU', 'an NVIDIA GPU'), 'gpu_apple': ('Mac M 系列芯片', 'Apple M シリーズ', 'an Apple M-series chip'),
+    'gpu_amd': ('AMD 显卡', 'AMD GPU', 'an AMD GPU'), 'gpu_intel': ('Intel 显卡', 'Intel GPU', 'an Intel GPU'),
+    'ask': ('要现在安装吗？', '今インストールしますか？', 'Install now?'),
+    'opt_all': ('Y=全部装', 'Y=すべて', 'Y=all'), 'opt_req': (' / r=只装必需的', ' / r=必須のみ', ' / r=required only'), 'opt_none': (' / n=都不装', ' / n=何もしない', ' / n=none'),
+    'title': ('maiig 一键启动：舞萌DX录像防抖与回正', 'maiig ワンクリック起動：maimai DX 録画の手ぶれ補正・正面補正', 'maiig launcher: maimai DX video stabilization and rectification'),
+    'repo': ('仓库：{url}', 'リポジトリ：{url}', 'Repository: {url}'),
+    'checking': ('检查中…', '確認中…', 'Checking…'),
+    'need': ('需要安装下面这些（一次问完，装好后直接启动）：', '次のものをインストールします（質問は一度だけ、終わったらそのまま起動）：', 'These need to be installed (one question, then it starts):'),
+    'req': ('必需', '必須', 'required'), 'opt': ('可选', '任意', 'optional'),
+    'check_done_missing': ('检查完毕。上面列出的需要安装。', '確認完了。上の項目のインストールが必要です。', 'Check done. The items above need installing.'),
+    'manual': ('有必需的组件要你手动装（见上面的说明），装好后重新运行本脚本。', '手動で入れる必要がある必須コンポーネントがあります（上の説明を参照）。入れたらもう一度実行してください。',
+               'Some required components must be installed by hand (see above); run this script again afterwards.'),
+    'installing': ('→ 安装 {x}', '→ インストール：{x}', '→ Installing {x}'),
+    'missing': ('这些必需的组件没装好，先不启动：', '必須コンポーネントが入っていないため起動しません：', 'Not starting; these required components are missing: '),
+    'ff_reopen': ('  如果 ffmpeg 刚装好但还提示缺：关掉这个窗口，重新双击 maiig.bat', '  ffmpeg を入れた直後なのに足りないと出る場合：このウィンドウを閉じて maiig.bat をもう一度ダブルクリック',
+                  '  If ffmpeg was just installed but still shows as missing: close this window and double-click maiig.bat again'),
+    'all_ok': ('检查完毕，全部就绪。', '確認完了。すべて準備できています。', 'Check done. Everything is ready.'),
+    'starting': ('启动 maiig …', 'maiig を起動します…', 'Starting maiig…'),
+}
+_I = {'zh': 0, 'ja': 1, 'en': 2}
+
+
+def _(key, **kw):
+    v = MSG.get(key)
+    s = v[_I.get(LANG, 0)] if v else key
+    return s.format(**kw) if kw else s
+
+
 
 def say(s=''):
     print(s, flush=True)
@@ -34,7 +98,7 @@ def say(s=''):
 
 def ask(q, default_yes=True):
     if YES:
-        say(f'{q} [自动：是]')
+        say(f'{q} {_("auto_yes")}')
         return True
     try:
         a = input(f'{q} [{"Y/n" if default_yes else "y/N"}] ').strip().lower()
@@ -109,11 +173,11 @@ def install_maiig():
     os.makedirs(BASE, exist_ok=True)
     steps = maiig_steps()
     if not os.path.exists(venv_python()) and run(steps[0]) != 0:
-        say('  建环境失败。Linux 上可能缺 python3-venv：sudo apt-get install python3-venv')
+        say(_('venv_fail'))
         return False
     for c in steps[1:]:
         if run(c) != 0:
-            say('  安装失败，见上面的错误信息')
+            say(_('install_fail'))
             return False
     if maiig_installed():
         subprocess.call([venv_python(), '-c', 'from maimai_rectify import updater; updater.record_install(); updater.mark_checked()'])
@@ -127,7 +191,7 @@ def check_updates():
         return
     rc = subprocess.call([venv_python(), '-m', 'maimai_rectify.updater', '--startup'] + (['--yes'] if YES else []))
     if rc == 3:
-        say('已更新到最新版本')
+        say(_('updated'))
 
 
 # ---------------------------------------------------------------- GPU 路线（可选）
@@ -217,7 +281,7 @@ def add_to_path():
                 with open(f, 'a', encoding='utf-8') as fh:
                     fh.write('\n' + PATH_LINE + '\n')
     os.environ['PATH'] = BIN + os.pathsep + os.environ.get('PATH', '')
-    say(f'  已加进 PATH：{BIN}（新开一个窗口就能直接输入 maiig）')
+    say(_('path_done', bin=BIN))
     return True
 
 
@@ -238,31 +302,30 @@ def plan():
     else:
         cmd = ffmpeg_install_cmd()
         if cmd is None:
-            hint = {'Windows': '没有 winget：请从 https://www.gyan.dev/ffmpeg/builds/ 下载 ffmpeg 并加入 PATH',
-                    'Darwin': '没有 Homebrew：请先装 Homebrew（https://brew.sh）', 'Linux': '请用系统的包管理器安装 ffmpeg'}.get(SYS, '请安装 ffmpeg')
-            todo.append(dict(name='ffmpeg', why='读写视频要用', how=hint, required=True, do=None))
+            hint = {'Windows': _('ff_hint_win'), 'Darwin': _('ff_hint_mac'), 'Linux': _('ff_hint_linux')}.get(SYS, _('ff_hint_linux'))
+            todo.append(dict(name='ffmpeg', why=_('ff_why'), how=hint, required=True, do=None))
         else:
             def do_ff(cmd=cmd):
                 rc = run(cmd)
                 winget_links()
                 return rc == 0 and ffmpeg_ok()
-            todo.append(dict(name='ffmpeg', why='读写视频要用', how=' '.join(cmd), required=True, do=do_ff))
+            todo.append(dict(name='ffmpeg', why=_('ff_why'), how=' '.join(cmd), required=True, do=do_ff))
     if maiig_installed():
         ready.append(f'maiig（{VENV}）')
         have_ort = subprocess.call([venv_python(), '-c', 'import onnxruntime'], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL) == 0
     else:
-        todo.append(dict(name='maiig 本体和依赖', why=f'numpy、scipy、opencv、textual，约 150 MB，装在单独的环境 {VENV}（不影响系统 Python）',
+        todo.append(dict(name=_('maiig_name'), why=_('maiig_why', venv=VENV),
                          how='pip install ' + ' '.join(install_source()), required=True, do=install_maiig))
         have_ort = False
     if not path_ok():
-        where = '用户环境变量 Path' if SYS == 'Windows' else ('~/.zshrc' if _rc_files()[0].endswith('zshrc') else '~/' + os.path.basename(_rc_files()[0]))
-        todo.append(dict(name='把 maiig 加进 PATH', why=f'以后新开任何命令行窗口都能直接输入 maiig（改的是 {where}，只影响你这个用户）',
-                         how=f'{BIN} 加进 PATH', required=True, do=add_to_path))
+        where = _('win_env') if SYS == 'Windows' else ('~/.zshrc' if _rc_files()[0].endswith('zshrc') else '~/' + os.path.basename(_rc_files()[0]))
+        todo.append(dict(name=_('path_name'), why=_('path_why', where=where),
+                         how=_('path_how', bin=BIN), required=True, do=add_to_path))
     vendor = gpu_vendor()
     pkg = gpu_pkg(vendor) if vendor else None
     skipped = _cfg().get('skip_gpu_extras')
     if pkg and not have_ort and not skipped:
-        todo.append(dict(name=f'GPU 推理组件 {pkg}', why=f'检测到 {GPU_NAMES[vendor]}；模型路线要用，不装也能用 CPU 路线',
+        todo.append(dict(name=_('gpu_name', pkg=pkg), why=_('gpu_why', gpu=_('gpu_' + vendor)),
                          how=f'pip install {pkg}', required=False,
                          do=lambda pkg=pkg: run([venv_python(), '-m', 'pip', 'install', pkg]) == 0))
     elif have_ort:
@@ -291,40 +354,40 @@ def ask_once(todo):
     if YES or REQUIRED_ONLY:
         return todo if YES else req
     has_opt = len(req) < len(todo)
-    choices = '[Y=全部装' + (' / r=只装必需的' if has_opt and req else '') + ' / n=都不装]'
+    choices = '[' + _('opt_all') + (_('opt_req') if has_opt and req else '') + _('opt_none') + ']'
     try:
-        a = input(f'要现在安装吗？{choices} ').strip().lower()
+        a = input(f'{_("ask")}{choices} ').strip().lower()
     except EOFError:
         a = 'n'
-    if a in ('', 'y', 'yes', '是', '好', '全部'):
+    if a in ('', 'y', 'yes', '是', '好', '全部', 'はい', 'すべて'):
         return todo
-    if a in ('r', '必需', '只装必需的'):
+    if a in ('r', '必需', '只装必需的', '必須'):
         return req
     return []
 
 
 def main():
-    say('maiig 一键启动：舞萌DX录像防抖与回正')
-    say(f'仓库：{REPO_URL}')
+    say(_('title'))
+    say(_('repo', url=REPO_URL))
     say('')
-    say('检查中…')
+    say(_('checking'))
     ready, todo = plan()
     for r in ready:
         say(f'  ✓ {r}')
     if todo:
         say('')
-        say('需要安装下面这些（一次问完，装好后直接启动）：')
+        say(_('need'))
         for k, t in enumerate(todo, 1):
-            say(f'  {k}. [{"必需" if t["required"] else "可选"}] {t["name"]}：{t["why"]}')
+            say(f'  {k}. [{_("req") if t["required"] else _("opt")}] {t["name"]}{_("sep")}{t["why"]}')
             say(f'       {t["how"]}')
         manual = [t for t in todo if t['required'] and t['do'] is None]
         if CHECK_ONLY:
             say('')
-            say('检查完毕。上面列出的需要安装。')
+            say(_('check_done_missing'))
             return 1
         if manual:
             say('')
-            say('有必需的组件要你手动装（见上面的说明），装好后重新运行本脚本。')
+            say(_('manual'))
             return 1
         say('')
         chosen = ask_once(todo)
@@ -332,22 +395,22 @@ def main():
             _set_cfg(skip_gpu_extras=True)          # 不装可选的 GPU 组件：以后不再问（maiig model check 里还能看到）
         failed = []
         for t in chosen:
-            say(f'→ 安装 {t["name"]}')
+            say(_('installing', x=t['name']))
             if not t['do']():
                 failed.append(t)
         missing = [t for t in todo if t['required'] and (t not in chosen or t in failed)]
         if missing:
             say('')
-            say('这些必需的组件没装好，先不启动：' + '、'.join(t['name'] for t in missing))
+            say(_('missing') + ', '.join(t['name'] for t in missing))
             if any(t['name'] == 'ffmpeg' for t in missing) and SYS == 'Windows':
-                say('  如果 ffmpeg 刚装好但还提示缺：关掉这个窗口，重新双击 maiig.bat')
+                say(_('ff_reopen'))
             return 1
     elif CHECK_ONLY:
-        say('检查完毕，全部就绪。')
+        say(_('all_ok'))
         return 0
     say('')
     check_updates()
-    say('启动 maiig …')
+    say(_('starting'))
     return subprocess.call([venv_maiig()] + PASS)
 
 

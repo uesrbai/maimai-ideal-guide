@@ -48,6 +48,8 @@
 maiig 装在单独的环境 `~/.maiig/venv` 里，不影响系统的 Python。检测到 NVIDIA / AMD / Intel 显卡或 Mac M 系列芯片时，还会问要不要装 GPU 路线的推理组件（可选）。
 都装好后问你打开**终端界面**还是**网页界面**（输入 `2!` 这样后面加感叹号就记住选择，`maiig ui --default ask` 改回每次都问）；以后每次也是双击它。只想检查不安装：加 `--check`。
 
+**界面语言**：中文 / 日本語 / English，默认跟系统语言。改用 `maiig lang ja`（`zh` / `en`），网页界面右上角下拉框、终端界面 Ctrl+L 也能切换；安装脚本和 bat 也按这个语言显示。
+
 **更新**：启动时（最多每 12 小时一次）检查 GitHub 上有没有新版本和新模型，有就先问你；`maiig update --auto auto` 改成自动更新，`--auto off` 不检查。
 随时手动更新：`maiig update`；界面里按 Ctrl+U。程序从 GitHub 的源码包更新（不需要装 git），模型装到 `~/.maiig/models/`。
 
