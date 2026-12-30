@@ -12,7 +12,7 @@ if HERE not in sys.path:
 from textual import on, work
 from textual.app import App, ComposeResult
 from textual.binding import Binding
-from textual.containers import Horizontal, Vertical, VerticalScroll
+from textual.containers import Horizontal, HorizontalScroll, Vertical, VerticalScroll
 from textual.screen import ModalScreen
 from textual.widgets import (Button, Checkbox, ContentSwitcher, DataTable, DirectoryTree, Footer, Header, Input,
                              Label, Markdown, OptionList, RichLog, Select, Static)
@@ -90,7 +90,7 @@ class PickVideo(ModalScreen):
             yield Label('选择视频文件（回车或双击选中，Esc 取消）')
             yield Input(value=self.start, placeholder='目录', id='picker-dir')
             yield VideoTree(self.start, id='picker-tree')
-            with Horizontal(classes='row'):
+            with HorizontalScroll(classes='row'):
                 yield Button('上一级', id='picker-up')
                 yield Button('取消', id='picker-cancel')
 
@@ -126,10 +126,11 @@ class MaiigApp(App):
     CSS = """
     #menu { width: 22; border: round $primary; }
     #main { padding: 0 1; }
-    .row { height: auto; margin: 0 0 1 0; }
-    .row Input { width: 1fr; }
+    .row { height: auto; margin: 0 0 1 0; scrollbar-size-horizontal: 1; }
+    .row Input { width: 1fr; min-width: 24; }
+    .row Select { min-width: 30; }
     .row Label { width: 10; padding: 1 0 0 0; }
-    .row Checkbox { width: auto; margin-right: 2; }
+    .row Checkbox { width: auto; margin-right: 1; }
     .row Button { margin-right: 1; }
     #steps { height: 17; border: round $secondary; }
     #layout VerticalScroll { height: 1fr; }
@@ -138,6 +139,7 @@ class MaiigApp(App):
     #layout .row Label.wide { width: 14; }
     #compose-log { height: 10; border: round $secondary; }
     #log, #metric-log { height: 1fr; min-height: 8; border: round $secondary; }
+    #run #log { height: 18; }
     #env-table { height: auto; border: round $secondary; }
     #status { height: 1; color: $text-muted; }
     #picker { width: 90%; height: 85%; border: thick $primary; background: $surface; padding: 1; }
@@ -163,28 +165,30 @@ class MaiigApp(App):
                              Option('检查与指标', id='metric'), Option('环境检查', id='env'),
                              Option('版式与蒙版', id='layout'), Option('使用说明', id='help'), id='menu')
             with ContentSwitcher(initial='run', id='main'):
-                with Vertical(id='run'):
-                    with Horizontal(classes='row'):
+                with VerticalScroll(id='run'):
+                    with HorizontalScroll(classes='row'):
                         yield Label('视频')
                         yield Input(value=self.init_video, placeholder='视频文件路径（.mov / .mp4）', id='video')
                         yield Button('浏览', id='browse')
-                    with Horizontal(classes='row'):
+                    with HorizontalScroll(classes='row'):
                         yield Label('输出目录')
                         yield Input(placeholder='默认：./maiig_out/<视频名>', id='out')
-                    with Horizontal(classes='row'):
+                    with HorizontalScroll(classes='row'):
                         yield Label('成品')
                         yield Checkbox('防抖版', True, id='m-stab')
                         yield Checkbox('回正机台版', True, id='m-cabinet')
                         yield Checkbox('纯屏幕版', False, id='m-screen')
                         yield Checkbox('版式合成版', False, id='m-compose')
-                        yield Checkbox('带歌曲屏', True, id='song')
+                    with HorizontalScroll(classes='row'):
+                        yield Label('选项')
+                        yield Checkbox('回正机台版带歌曲屏', True, id='song')
                         yield Checkbox('全部重做', False, id='force')
-                    with Horizontal(classes='row'):
+                    with HorizontalScroll(classes='row'):
                         yield Label('路线')
                         yield Select([('自动（有模型且有 GPU 用模型）', 'auto'), ('CPU：传统算法', 'cpu'), ('GPU：关键点模型', 'gpu'),
                                       ('YOLO：YOLO-pose 模型（可选）', 'yolo')],
                                      value='auto', allow_blank=False, id='backend')
-                    with Horizontal(classes='row'):
+                    with HorizontalScroll(classes='row'):
                         yield Button('开始', variant='success', id='start')
                         yield Button('停止', variant='error', id='stop', disabled=True)
                         yield Button('打开输出目录', id='open')
@@ -195,7 +199,7 @@ class MaiigApp(App):
                     yield RichLog(id='log', wrap=True, markup=False, max_lines=5000)
                 with Vertical(id='single'):
                     yield Static('用“一键出片”页填好的视频和输出目录，只跑选中的一步（前面的步骤要已经跑过）。', classes='hint')
-                    with Horizontal(classes='row'):
+                    with HorizontalScroll(classes='row'):
                         yield Label('步骤')
                         yield Select([(f'{k}  {t}', k) for k, t in pl.step_list()], allow_blank=False, id='step-select')
                         yield Button('运行这一步', variant='primary', id='run-one')
@@ -204,12 +208,12 @@ class MaiigApp(App):
                     yield Static('把已出好的成品排进画布：焦点内清晰，焦点外模糊/压暗/着色（不裁画面），可加自定义蒙版、画中画、贴图。'
                                  '改完点“预览一帧”看效果，满意再“合成整段”。“一键出片”勾选“版式合成版”也用这里的设置。', classes='hint')
                     with VerticalScroll():
-                        with Horizontal(classes='row'):
+                        with HorizontalScroll(classes='row'):
                             yield Label('版式', classes='wide')
                             yield Select([(n, n) for n in cp.presets()] + [('自定义 JSON 文件', '__file__')],
                                          value='chart_landscape', allow_blank=False, id='lay-preset')
                             yield Input(placeholder='自定义版式 JSON 路径（选“自定义 JSON 文件”时用）', id='lay-file')
-                        with Horizontal(classes='row'):
+                        with HorizontalScroll(classes='row'):
                             yield Label('画布', classes='wide')
                             yield Select([('跟随版式', ''), ('横屏 1920×1080', '1920x1080'), ('竖屏 1080×1920', '1080x1920'),
                                           ('方形 1080×1080', '1080x1080'), ('横屏 3840×2160', '3840x2160')],
@@ -217,7 +221,7 @@ class MaiigApp(App):
                             yield Label('主画面', classes='wide')
                             yield Select([('跟随版式', ''), ('回正机台版', 'cabinet'), ('防抖版', 'stab'), ('纯屏幕版', 'screen')],
                                          value='', allow_blank=False, id='lay-main')
-                        with Horizontal(classes='row'):
+                        with HorizontalScroll(classes='row'):
                             yield Label('焦点形状', classes='wide')
                             yield Select([('跟随版式', ''), ('圆', 'circle'), ('椭圆', 'ellipse'), ('圆角矩形', 'roundrect'),
                                           ('自定义蒙版图片', 'image'), ('不加', 'none')], value='', allow_blank=False, id='lay-shape')
@@ -225,54 +229,54 @@ class MaiigApp(App):
                             yield Input(placeholder='如 2.15', id='lay-radius', classes='short')
                             yield Label('羽化', classes='wide')
                             yield Input(placeholder='如 0.25', id='lay-feather', classes='short')
-                        with Horizontal(classes='row'):
+                        with HorizontalScroll(classes='row'):
                             yield Label('区域外模糊', classes='wide')
                             yield Input(placeholder='如 0.012', id='lay-oblur', classes='short')
                             yield Label('压暗', classes='wide')
                             yield Input(placeholder='0~1，如 0.75', id='lay-odim', classes='short')
                             yield Label('去色', classes='wide')
                             yield Input(placeholder='0~1', id='lay-odesat', classes='short')
-                        with Horizontal(classes='row'):
+                        with HorizontalScroll(classes='row'):
                             yield Label('区域外着色', classes='wide')
                             yield Input(placeholder='颜色，如 #5020a0', id='lay-tint', classes='short')
                             yield Label('着色强度', classes='wide')
                             yield Input(placeholder='0~1', id='lay-tinta', classes='short')
                             yield Label('换成图片', classes='wide')
                             yield Input(placeholder='区域外整块换成这张图（可空）', id='lay-oimg')
-                        with Horizontal(classes='row'):
+                        with HorizontalScroll(classes='row'):
                             yield Label('自定义蒙版', classes='wide')
                             yield Input(placeholder='蒙版 PNG：白=焦点、黑=区域外（焦点形状选“自定义蒙版图片”）', id='lay-mask')
-                        with Horizontal(classes='row'):
+                        with HorizontalScroll(classes='row'):
                             yield Checkbox('纯屏幕画中画', False, id='lay-pip')
                             yield Label('框图', classes='wide')
                             yield Input(placeholder='带透明洞的 PNG（可空，默认白边圆形）', id='lay-frame')
-                        with Horizontal(classes='row'):
+                        with HorizontalScroll(classes='row'):
                             yield Label('谱面视频', classes='wide')
                             yield Input(placeholder='左侧槽位：外部谱面示意视频（按音频自动对齐时间线；可空=纯屏幕画中画）', id='lay-chart')
                             yield Label('偏移(秒)', classes='wide')
                             yield Input(placeholder='空=自动', id='lay-chart-off', classes='short')
-                        with Horizontal(classes='row'):
+                        with HorizontalScroll(classes='row'):
                             yield Label('右侧素材', classes='wide')
                             yield Input(placeholder='右侧槽位：图片或视频（可空=保持默认）', id='lay-right')
-                        with Horizontal(classes='row'):
+                        with HorizontalScroll(classes='row'):
                             yield Label('贴图', classes='wide')
                             yield Input(placeholder='PNG 贴图（可空）', id='lay-sticker')
                             yield Select([('右上', 'tr'), ('左上', 'tl'), ('右下', 'br'), ('左下', 'bl')], value='tr',
                                          allow_blank=False, id='lay-sticker-pos')
-                        with Horizontal(classes='row'):
+                        with HorizontalScroll(classes='row'):
                             yield Button('预览一帧', variant='primary', id='lay-preview')
                             yield Button('合成整段', variant='success', id='lay-compose')
                             yield Button('另存版式', id='lay-save')
                         yield RichLog(id='compose-log', wrap=True, markup=False)
                 with Vertical(id='metric'):
                     yield Static('独立稳定性指标：只看成品画面（不读锁定文件），量高频抖动（px，按 1080 宽换算）。', classes='hint')
-                    with Horizontal(classes='row'):
+                    with HorizontalScroll(classes='row'):
                         yield Label('输出目录')
                         yield Input(placeholder='一键出片的输出目录', id='metric-dir')
                         yield Button('测量', variant='primary', id='measure')
                     yield RichLog(id='metric-log', wrap=True, markup=False)
                 with Vertical(id='env'):
-                    with Horizontal(classes='row'):
+                    with HorizontalScroll(classes='row'):
                         yield Button('重新检查', id='env-refresh')
                     yield DataTable(id='env-table', cursor_type='none')
                     yield Static('缺 ffmpeg：Mac 用 brew install ffmpeg，Windows 去 ffmpeg.org 下载并加入 PATH，'
