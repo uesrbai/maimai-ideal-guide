@@ -297,3 +297,8 @@ python stabilize.py sdr.mp4 lockS.npz out_stab [--mode smooth|tripod] [--sigma 0
 - 新模块：`uninstall.py`、`pickers.py`、`fetch.py`、`browsers.py`、`livepreview.py`；工具：`tools/make_version_file.py`。
 - 新命令：`maiig uninstall`；`maiig run` 接受网络链接。
 
+## v25：出片前的位姿时间滤波、低分辨率提示
+
+- `posefilter.py`：render3 读锁定位姿后自动滤波（`POSE_FILTER=0` 关）。日志里 `pose filter: … outliers replaced … change p95 …`。
+- 短边 < 700 的视频：预估和运行日志提示“多半是压缩过的副本，用原片”。
+

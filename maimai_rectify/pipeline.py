@@ -124,6 +124,9 @@ def fmt_dur(s):
     return i18n.t('hour_min', h=s // 3600, m=round((s % 3600) / 60))
 
 
+LOWRES = 700            # 短边低于这个像素：多半是聊天软件压缩过的副本，判定点太小，定位会明显变差
+
+
 class Progress:
     """汇总子进程打印的 `@progress 进程号 已完成 总数 lo hi`，给出 0~1 的进度。"""
     def __init__(self):
@@ -377,6 +380,7 @@ def run_cmd(cmd, log, env=None, proc_holder=None):
     env = dict(os.environ if env is None else env)
     env.setdefault('PYTHONUNBUFFERED', '1')
     env.setdefault('PYTHONWARNINGS', 'ignore')
+    env['PYTHONIOENCODING'] = 'utf-8'           # Windows 中文系统默认 GBK：子进程统一按 UTF-8 输出，日志不乱码
     p = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, env=env, bufsize=0)
     if proc_holder is not None:
         proc_holder.append(p)
@@ -474,6 +478,8 @@ def run(video, out_dir, modes=('stab', 'cabinet', 'screen'), force=False, only=N
     track = dict(act=0.0, est=0.0, finished=set(), running={}, t_all=time.time())
     if est:
         tot = total_left({})
+        if 0 < min(vw, vh) < LOWRES:
+            log('[注意] ' + _t('lowres', w=vw, h=vh))
         log(f'[预计] 视频 {fmt_dur(dur)}（约 {nf} 帧，{vw}×{vh}），{J} 核，{"GPU" if gpu else "CPU"}；'
             f'要跑 {len(est)} 步，预计共约 {fmt_dur(tot)}（只是估计，跑起来会按实际速度修正）')
         on_step('__total__', 'progress', _t('plan_total', x=fmt_dur(tot)))
@@ -659,8 +665,9 @@ def plan(video, out_dir, modes=('stab', 'cabinet', 'screen'), backend=None, song
         else:
             serial += e
     total = serial + sum(groups.values())
+    low = (' ' + _t('lowres', w=vw, h=vh)) if 0 < min(vw, vh) < LOWRES else ''
     note = _t('plan_note', dur=fmt_dur(dur), nf=nf, w=vw, h=vh, j=J, why=why,
-              tail=_t('plan_run', n=len(run_), x=fmt_dur(total)) if run_ else _t('plan_all_done'))
+              tail=_t('plan_run', n=len(run_), x=fmt_dur(total)) if run_ else _t('plan_all_done')) + low
     return out, total, note
 
 

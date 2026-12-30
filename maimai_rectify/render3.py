@@ -256,6 +256,13 @@ def main():
         Hcan_b = list(np.load(btn_path)['Hcan'])
         fill_short_gaps(Hcan_b, far_before_fill, SHORT_GAP)
         print('two layers: buttons from', btn_path, flush=True)
+    if lock_path and view != 'screen_only_raw':
+        import posefilter                          # 机位不动时，去掉逐帧锁定误差造成的“不必要的回正”
+        if posefilter.enabled():
+            Hraw = list(Hcan)
+            Hcan, _ = posefilter.smooth_poses(Hcan, status, far, HOLD_MAX, log=lambda s: print(s, flush=True))
+            if Hcan_b is not None:
+                Hcan_b = posefilter.apply_to_layer(Hraw, Hcan, Hcan_b)
     A, W, Hh = view_matrix(VIEWS[view], W)
     A_ana, _, _ = view_matrix(VIEWS['screen'], 720)          # analysis space
     RELIEF = None

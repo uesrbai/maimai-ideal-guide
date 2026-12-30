@@ -1,0 +1,119 @@
+"""出片前的位姿时间滤波：画面不怎么动时，不让锁定里逐帧的小误差变成“不必要的回正”。
+
+锁定（dotlock / jointlock）是逐帧独立解的：每帧都有一点测量误差。机位不动时，这点误差原样出现在回正版里，
+看起来就是画面在轻微地来回“回正”。这里在出片前，对每帧位姿（4 个规范锚点在原片里的位置）做离线滤波：
+
+1. 去离群：和前后 9 帧的中值差得太远（换算到 720 视图超过 OUT_PX）的帧，当作没测到，由邻居补；
+2. 按运动快慢自适应：用中值轨迹估计机位移动速度；几乎不动时用很宽的窗口（最多 ±3·SIG_MAX 帧），
+   在动时窗口变窄，跟得上真实运动；
+3. 局部线性加权拟合（不是简单平均）：匀速移动时没有滞后，只去掉抖动。
+不跨越“看不到机台”的段落；插值帧权重低。设 POSE_FILTER=0 关闭。
+"""
+import os
+import cv2
+import numpy as np
+from scipy.ndimage import median_filter
+
+ANCH = np.float32([[-1.2, -1.2], [1.2, -1.2], [1.2, 1.2], [-1.2, 1.2]])
+OUT_UNIT = 248.4            # 720 视图里判定环半径的像素（和 render3 / dotlock 的统计口径一致）
+OUT_PX = 6.0                # 离群阈值（720 视图像素）
+SIG_MAX = float(os.environ.get('POSE_SIGMA', 8.0))   # 静止时的高斯宽度（帧）
+SIG_MIN = 1.0
+V0 = 0.5                    # 速度尺度（720 视图像素 / 帧）：比它慢就当作基本不动
+
+
+def enabled():
+    return os.environ.get('POSE_FILTER', '1') != '0'
+
+
+def _anchors(Hcan):
+    n = len(Hcan)
+    P = np.full((n, 8), np.nan)
+    for i, H in enumerate(Hcan):
+        if H is not None and np.all(np.isfinite(H)):
+            try:
+                P[i] = cv2.perspectiveTransform(ANCH[None], np.linalg.inv(H).astype(np.float32))[0].ravel()
+            except Exception:
+                pass
+    return P
+
+
+def _segments(mask):
+    idx = np.where(mask)[0]
+    if not len(idx):
+        return []
+    cuts = np.where(np.diff(idx) > 1)[0]
+    return np.split(idx, cuts + 1)
+
+
+def smooth_poses(Hcan, status, far=None, hold_max=15, log=print):
+    """返回 (新的 Hcan 列表, 统计 dict)。status: 0 锁定 / 1 插值 / 2 保持；far 大于 hold_max 的帧不动。"""
+    n = len(Hcan)
+    status = np.asarray(status)
+    far = np.zeros(n, int) if far is None else np.asarray(far)
+    P = _anchors(Hcan)
+    usable = np.isfinite(P[:, 0]) & (status <= 1) & (far <= hold_max)
+    w0 = np.where(status == 0, 1.0, 0.3) * usable
+    sc = np.linalg.norm(P[:, 2:4] - P[:, 0:2], axis=1) / 2.4          # 原片像素 / 规范单位
+    to_out = OUT_UNIT / np.where(sc > 1e-6, sc, np.nan)
+    Pn = P.copy()
+    stats = dict(frames=int(usable.sum()), outliers=0, sigma_med=0.0, changed_p95=0.0)
+    out = list(Hcan)
+    sig_all, moved = [], []
+    for seg in _segments(usable):
+        if len(seg) < 5:
+            continue
+        X = P[seg]
+        med = median_filter(X, size=(9, 1), mode='nearest')
+        dev = np.max(np.linalg.norm((X - med).reshape(-1, 4, 2), axis=2), axis=1) * to_out[seg]
+        w = w0[seg].copy()
+        bad = dev > OUT_PX
+        w[bad] = 0.0
+        stats['outliers'] += int(bad.sum())
+        # 速度：中值轨迹的中心差分，再取 15 帧中值，换成 720 视图像素 / 帧
+        m2 = median_filter(med, size=(15, 1), mode='nearest')
+        v = np.zeros(len(seg))
+        if len(seg) >= 3:
+            dv = np.gradient(m2, axis=0)
+            v = np.max(np.linalg.norm(dv.reshape(-1, 4, 2), axis=2), axis=1) * to_out[seg]
+        v = median_filter(np.nan_to_num(v), size=15, mode='nearest')
+        sig = np.clip(SIG_MAX / (1.0 + (v / V0) ** 2), SIG_MIN, SIG_MAX)
+        sig_all.append(sig)
+        t = np.arange(len(seg), dtype=float)
+        Y = np.empty_like(X)
+        for k in range(len(seg)):
+            r = int(np.ceil(3 * sig[k]))
+            a, b = max(0, k - r), min(len(seg), k + r + 1)
+            ww = w[a:b] * np.exp(-0.5 * ((t[a:b] - t[k]) / sig[k]) ** 2)
+            if ww.sum() < 1e-6:
+                Y[k] = X[k]; continue
+            dt = t[a:b] - t[k]
+            # 加权局部线性拟合：y = c0 + c1·dt，取 c0
+            S0, S1, S2 = ww.sum(), (ww * dt).sum(), (ww * dt * dt).sum()
+            Sy, Sty = (ww[:, None] * X[a:b]).sum(0), (ww[:, None] * dt[:, None] * X[a:b]).sum(0)
+            det = S0 * S2 - S1 * S1
+            Y[k] = (Sy * S2 - Sty * S1) / det if det > 1e-9 * S0 * S0 else Sy / S0
+        Pn[seg] = Y
+        moved.append(np.max(np.linalg.norm((Y - X).reshape(-1, 4, 2), axis=2), axis=1) * to_out[seg])
+        for k, i in enumerate(seg):
+            out[i] = cv2.getPerspectiveTransform(np.float32(Y[k].reshape(4, 2)), ANCH).astype(np.float64)
+    if sig_all:
+        stats['sigma_med'] = float(np.median(np.concatenate(sig_all)))
+        stats['changed_p95'] = float(np.percentile(np.concatenate(moved), 95))
+    log(f"pose filter: {stats['frames']} frames, outliers replaced {stats['outliers']}, "
+        f"median window sigma {stats['sigma_med']:.1f} frames, change p95 {stats['changed_p95']:.2f} px (720 view)")
+    return out, stats
+
+
+def apply_to_layer(Hcan_raw, Hcan_new, Hlayer):
+    """把屏幕层的滤波修正原样用到另一层（按键层）：G_new = G_s' · G_s⁻¹ · G_layer（G = H⁻¹，规范 -> 原片）。"""
+    res = list(Hlayer)
+    for i in range(min(len(Hcan_raw), len(Hlayer))):
+        a, b, c = Hcan_raw[i], Hcan_new[i], Hlayer[i]
+        if a is None or c is None or not (np.all(np.isfinite(a)) and np.all(np.isfinite(b)) and np.all(np.isfinite(c))):
+            continue
+        if np.allclose(a, b):
+            continue
+        Gs, Gs2, Gl = np.linalg.inv(a), np.linalg.inv(b), np.linalg.inv(c)
+        res[i] = np.linalg.inv(Gs2 @ np.linalg.inv(Gs) @ Gl)
+    return res

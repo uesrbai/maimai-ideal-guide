@@ -180,6 +180,9 @@ S = {
     'dl_desc': ('先把链接里的视频下载到本机（视频网站的链接要用 yt-dlp）', 'リンクの動画をまず PC にダウンロード（動画サイトは yt-dlp を使用）',
                 'Downloads the linked video first (video-site links use yt-dlp)'),
     'dl_note': ('网络链接：先下载，下载完才能估算耗时', 'ネットのリンク：ダウンロード後に所要時間を見積もります', 'Web link: the time estimate comes after the download'),
+    'lowres': ('视频只有 {w}×{h}，分辨率偏低（多半是微信 / 飞书 / QQ 传过、被压缩过的副本）：判定点太小，定位和回正会明显变差、更抖。尽量用手机相册里的原片。',
+               '動画が {w}×{h} と低解像度です（チャットアプリで圧縮されたコピーの可能性）：判定点が小さく、位置合わせが不安定になります。スマホのアルバムにある元の動画を使ってください。',
+               'The video is only {w}×{h} (probably a copy compressed by a chat app): the judgement dots are tiny, so positioning gets noticeably worse and shakier. Use the original from your phone if you can.'),
     'lang_set': ('界面语言已改为：{x}', '表示言語を変更しました：{x}', 'Interface language set to: {x}'),
 }
 
