@@ -37,7 +37,10 @@ def _save(p, d):
 
 
 def config():
-    return dict(dict(auto_update='ask', check_interval_h=12), **_load(CONFIG, {}))
+    c = dict(dict(auto_update='ask', check_interval_h=12), **_load(CONFIG, {}))
+    if os.environ.get('MAIIG_AUTO_UPDATE'):          # 容器里部署时用环境变量关掉自动更新（镜像按版本发布）
+        c['auto_update'] = os.environ['MAIIG_AUTO_UPDATE']
+    return c
 
 
 def set_config(**kw):

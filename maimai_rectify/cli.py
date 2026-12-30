@@ -397,7 +397,7 @@ def main(argv=None):
         return 0
     if a.cmd == 'web':
         import web
-        web.serve(a.host, a.port, a.out_base or web.default_base(), a.token, not a.no_browser)
+        web.serve(a.host, a.port, a.out_base or os.environ.get('MAIIG_OUT') or web.default_base(), a.token or os.environ.get('MAIIG_TOKEN') or None, not a.no_browser)
         return 0
     if a.cmd == 'lang':
         import i18n

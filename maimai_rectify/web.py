@@ -328,7 +328,7 @@ class Handler(BaseHTTPRequestHandler):
         if not tok:
             return True
         c = self.headers.get('Cookie', '')
-        m = re.search(r'maiig_token=([A-Za-z0-9_-]+)', c)
+        m = re.search(r'maiig_token=([^;\s]+)', c)
         given = (q.get('token', [None])[0]) or (m.group(1) if m else None) or self.headers.get('X-Maiig-Token')
         return given is not None and secrets.compare_digest(given, tok)
 

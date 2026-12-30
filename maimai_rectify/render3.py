@@ -263,7 +263,7 @@ def main():
             lg_ = lambda s: print(s, flush=True)
             used_ = Lk['used'] if 'used' in Lk.files else None
             if os.environ.get('POSE_FILTER_CAM', '1') != '0':      # 以画面背景量出的相机运动为参照（默认）
-                Ccam, cam_ok = posefilter.camera_motion(video, Hcan, log=lg_)
+                Ccam, cam_ok = posefilter.camera_motion(video, Hcan, log=lg_, ref=os.environ.get('MAIIG_POSE_REF', 'both'))
                 Hcan = posefilter.smooth_with_camera(Hcan, status, far, Ccam, cam_ok, HOLD_MAX, used=used_, log=lg_)
             else:
                 Hcan, _ = posefilter.smooth_poses(Hcan, status, far, HOLD_MAX, log=lg_, used=used_)

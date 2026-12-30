@@ -136,51 +136,91 @@ def apply_to_layer(Hcan_raw, Hcan_new, Hlayer):
 
 # ---------------------------------------------------------------- 用画面背景量出的相机运动做参照
 
-def camera_motion(video, Hcan, scale=0.5, log=print):
-    """从原片背景（机台侧面、墙，避开屏幕和按键圈）量每帧的相机运动（相似变换），累积成 C[i]：第 0 帧坐标 -> 第 i 帧坐标（原片像素）。
-    量不出来的帧当作没动，ok[i]=False。"""
+SONG_RECT = np.float32([[-1.7, -3.05], [1.7, -3.05], [1.7, -1.9], [-1.7, -1.9]])   # 上方歌曲屏（副屏），规范坐标（判定环半径 = 1）
+
+
+def camera_motion(video, Hcan, scale=0.5, log=print, ref='both'):
+    """量每帧的相机运动，累积成 C[i]：第 0 帧坐标 -> 第 i 帧坐标（原片像素）。量不出来的帧当作没动，ok[i]=False。
+
+    ref='both'（默认）：背景 + 上方歌曲屏一起，相似变换。
+    ref='background'：只用背景（机台侧面、墙；避开屏幕、按键圈和歌曲屏）。
+    ref='song'：只用歌曲屏，单应；歌曲屏不在画面里或特征太少的帧退回背景。
+    实测（滤波后判定环和“8 个判定点都看到”的锁定帧比，p95）：新视频 背景 1.47 / 只用歌曲屏 4.14 / 两者 1.39 px；
+    IMG_5142 1.45 / 3.12 / 1.50 px —— 只用歌曲屏明显更差（不同平面、画面内容在变），所以默认两者一起，不单独作为开关。
+    歌曲屏和主屏幕不在一个平面上，只是辅助参照；精确对齐仍然靠内框（判定环）和外框（按键）的锁定。"""
     cap = cv2.VideoCapture(video)
     n = len(Hcan)
     C = np.tile(np.eye(3), (n, 1, 1))
     ok = np.zeros(n, bool)
-    prev, prev_pts = None, None
+    used_song = 0
+    prev, prev_bg, prev_song = None, None, None
     S = np.diag([scale, scale, 1.0]); Si = np.linalg.inv(S)
     circ = np.float32([[np.cos(a) * 1.6, np.sin(a) * 1.6] for a in np.linspace(0, 2 * np.pi, 48, endpoint=False)])
-    last_mask_H = None
+    last_H = None
+
+    def lk(p0, g0, g1):
+        if p0 is None or len(p0) < 8:
+            return None, None
+        p1, st, _ = cv2.calcOpticalFlowPyrLK(g0, g1, p0, None, winSize=(21, 21), maxLevel=3)
+        good = st.ravel() == 1
+        return p0[good], p1[good]
+
     for i in range(n):
         okf, fr = cap.read()
         if not okf:
             break
         g = cv2.cvtColor(cv2.resize(fr, None, fx=scale, fy=scale, interpolation=cv2.INTER_AREA), cv2.COLOR_BGR2GRAY)
-        H = Hcan[i] if Hcan[i] is not None and np.all(np.isfinite(Hcan[i])) else last_mask_H
-        mask = np.full(g.shape, 255, np.uint8)
+        h, w = g.shape
+        H = Hcan[i] if Hcan[i] is not None and np.all(np.isfinite(Hcan[i])) else last_H
+        bg_mask = np.full(g.shape, 255, np.uint8)
+        song_mask = np.zeros(g.shape, np.uint8)
+        song_in = 0.0
         if H is not None:
-            last_mask_H = H
+            last_H = H
             try:
-                poly = cv2.perspectiveTransform(circ[None], (S @ np.linalg.inv(H)).astype(np.float32))[0]
-                cv2.fillPoly(mask, [np.round(poly).astype(np.int32)], 0)   # 屏幕和按键圈里的内容自己会动，不能当背景
+                G = (S @ np.linalg.inv(H)).astype(np.float32)
+                cv2.fillPoly(bg_mask, [np.round(cv2.perspectiveTransform(circ[None], G)[0]).astype(np.int32)], 0)
+                sp = cv2.perspectiveTransform(SONG_RECT[None], G)[0]
+                cv2.fillPoly(bg_mask, [np.round(sp).astype(np.int32)], 0)        # 歌曲屏画面会变，背景里不要
+                cv2.fillPoly(song_mask, [np.round(sp).astype(np.int32)], 255)
+                area = abs(cv2.contourArea(sp))
+                song_in = (song_mask > 0).sum() / area if area > 1 else 0.0       # 歌曲屏有多少在画面里
             except Exception:
                 pass
-        if prev is not None and prev_pts is not None and len(prev_pts) >= 12:
-            nxt, st, _ = cv2.calcOpticalFlowPyrLK(prev, g, prev_pts, None, winSize=(21, 21), maxLevel=3)
-            good = st.ravel() == 1
-            if good.sum() >= 12:
-                M, inl = cv2.estimateAffinePartial2D(prev_pts[good], nxt[good], method=cv2.RANSAC, ransacReprojThreshold=1.5)
-                if M is not None and inl is not None and inl.sum() >= 10:
-                    step = Si @ np.vstack([M, [0, 0, 1]]) @ S
-                    C[i] = step @ C[i - 1]
-                    ok[i] = True
-                else:
-                    C[i] = C[i - 1]
+        if prev is not None:
+            step = None
+            if ref in ('song', 'both') and song_in > 0.6:
+                a0, a1 = lk(prev_song, prev, g)
+                if ref == 'song' and a0 is not None and len(a0) >= 12:
+                    M, inl = cv2.findHomography(a0, a1, cv2.RANSAC, 1.5)
+                    if M is not None and inl is not None and inl.sum() >= 10:
+                        step = Si @ M @ S; used_song += 1
+                elif ref == 'both':
+                    b0, b1 = lk(prev_bg, prev, g)
+                    parts = [(x0, x1) for x0, x1 in ((a0, a1), (b0, b1)) if x0 is not None and len(x0)]
+                    if parts:
+                        x0 = np.concatenate([p[0] for p in parts]); x1 = np.concatenate([p[1] for p in parts])
+                        if len(x0) >= 12:
+                            M, inl = cv2.estimateAffinePartial2D(x0, x1, method=cv2.RANSAC, ransacReprojThreshold=1.5)
+                            if M is not None and inl is not None and inl.sum() >= 10:
+                                step = Si @ np.vstack([M, [0, 0, 1]]) @ S; used_song += 1
+            if step is None:                                  # 背景（默认，或歌曲屏用不了时）
+                b0, b1 = lk(prev_bg, prev, g)
+                if b0 is not None and len(b0) >= 12:
+                    M, inl = cv2.estimateAffinePartial2D(b0, b1, method=cv2.RANSAC, ransacReprojThreshold=1.5)
+                    if M is not None and inl is not None and inl.sum() >= 10:
+                        step = Si @ np.vstack([M, [0, 0, 1]]) @ S
+            if step is not None:
+                C[i] = step @ C[i - 1]; ok[i] = True
             else:
                 C[i] = C[i - 1]
-        elif i > 0:
-            C[i] = C[i - 1]
         prev = g
-        prev_pts = cv2.goodFeaturesToTrack(g, 300, 0.01, 8, mask=mask)
+        prev_bg = cv2.goodFeaturesToTrack(g, 300, 0.01, 8, mask=bg_mask)
+        prev_song = cv2.goodFeaturesToTrack(g, 200, 0.005, 5, mask=song_mask) if ref != 'background' and song_in > 0.6 else None
         if i % 1000 == 0:
             log(f'camera motion {i}/{n}')
-    log(f'camera motion: measured on {ok.sum()}/{max(1, n - 1)} frame pairs')
+    log(f'camera motion ({ref}): measured on {ok.sum()}/{max(1, n - 1)} frame pairs'
+        + (f', song screen used on {used_song}' if ref != 'background' else ''))
     return C, ok
 
 
