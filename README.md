@@ -36,7 +36,9 @@
 
 ## 安装
 
-**Windows 最简单：** 到 [Releases](https://github.com/uesrbai/maimai-ideal-guide/releases) 下载 `maiig-setup.exe`，双击运行（签名见下面的[代码签名政策](#code-signing-policy)）。
+**Windows 最简单：** 到 [Releases](https://github.com/uesrbai/maimai-ideal-guide/releases) 下载 `maiig-setup.exe`，双击运行。
+安装程序**没有数字签名**，Windows 会提示“无法验证发布者”或“Windows 已保护你的电脑”：点“运行”，或“更多信息 → 仍要运行”即可。
+想让解压出来的脚本都不再提示，可以在 PowerShell 里对文件夹运行 `Get-ChildItem -Recurse 文件夹 | Unblock-File`。
 
 **或者用一键启动脚本。** 在 GitHub 页面点 Code → Download ZIP，解压，然后：
 
@@ -295,13 +297,10 @@ maiig 在你自己的电脑上处理视频，**不会把视频、画面或任何
 - **贡献数据**：只有你自己点“贡献数据”并在 GitHub 上提交 Issue 时才会公开那个数据包；maiig 不会自动上传。
 - **网页界面**默认只能本机打开；只有你用 `--host 0.0.0.0` 启动时，局域网里带口令的人才能访问。
 
-## Code signing policy
+## 代码签名
 
-Windows 安装程序 `maiig-setup.exe` 的签名：Free code signing provided by [SignPath.io](https://about.signpath.io/), certificate by [SignPath Foundation](https://signpath.org/).
-
-- 只签本仓库自己的代码：`maiig-setup.exe` 由 GitHub Actions 在 GitHub 托管的 Windows 机器上从本仓库源码构建（[.github/workflows/windows-setup.yml](.github/workflows/windows-setup.yml)），每次签名都要人工批准。
-- 角色：作者 / 审核 / 批准 —— [@uesrbai](https://github.com/uesrbai)（仓库所有者）。外部贡献（Pull Request）合入前由所有者审核。
-- 隐私：见上面的[隐私](#隐私)一节。本程序除非用户要求（检查更新、下载、提交贡献），不会把信息发到其他联网系统。
+目前发布的 Windows 安装程序没有数字签名（运行时的提示见上面的“安装”）。构建流程已经接好了 SignPath 开源免费签名：
+以后要签，只要申请下来后在仓库设置里加上 `SIGNPATH_API_TOKEN` 和 `SIGNPATH_ORGANIZATION_ID`，并把这一节换回 SignPath 要求的“Code signing policy”说明。
 
 ## 许可协议
 

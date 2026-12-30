@@ -36,7 +36,9 @@ where G_s is the screen homography and w is a parallax vector that changes only 
 
 ## Installation
 
-**Easiest on Windows:** download `maiig-setup.exe` from [Releases](https://github.com/uesrbai/maimai-ideal-guide/releases) and double-click it (signing: see the [code signing policy](#code-signing-policy) below).
+**Easiest on Windows:** download `maiig-setup.exe` from [Releases](https://github.com/uesrbai/maimai-ideal-guide/releases) and double-click it.
+The installer is **not digitally signed**, so Windows says the publisher cannot be verified or "Windows protected your PC": click Run, or More info → Run anyway.
+To stop the prompts for unzipped scripts, run `Get-ChildItem -Recurse <folder> | Unblock-File` in PowerShell.
 
 **Or use the one-click launcher scripts.** On the GitHub page click Code → Download ZIP, unzip, then:
 
@@ -296,13 +298,10 @@ maiig processes videos on your own computer and **does not send videos, frames o
 - **Contributions**: a data pack is published only when you click "Contribute" and submit it in a GitHub issue yourself; maiig never uploads automatically.
 - **The web interface** only opens on this computer by default; only when you start it with `--host 0.0.0.0` can people on your network with the token reach it.
 
-## Code signing policy
+## Code signing
 
-Signing of the Windows installer `maiig-setup.exe`: Free code signing provided by [SignPath.io](https://about.signpath.io/), certificate by [SignPath Foundation](https://signpath.org/).
-
-- Only this repository's own code is signed: `maiig-setup.exe` is built from this repository's source by GitHub Actions on GitHub-hosted Windows runners ([.github/workflows/windows-setup.yml](.github/workflows/windows-setup.yml)), and every signing request is approved manually.
-- Roles: authors / reviewers / approvers — [@uesrbai](https://github.com/uesrbai) (repository owner). External contributions (pull requests) are reviewed by the owner before merging.
-- Privacy: see [Privacy](#privacy) above. This program will not transfer any information to other networked systems unless specifically requested by the user (update checks, downloads, submitting a contribution).
+The Windows installer is currently released unsigned (see Installation for the prompt). The build is already wired for SignPath's free open-source signing:
+to sign later, add `SIGNPATH_API_TOKEN` and `SIGNPATH_ORGANIZATION_ID` in the repository settings once approved, and put back the "Code signing policy" text SignPath requires.
 
 ## License
 

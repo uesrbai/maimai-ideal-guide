@@ -91,4 +91,4 @@ jobs:
           name: maiig v${{ needs.build.outputs.version }}
           body: |
             Windows：下载 maiig-setup.exe 双击运行（会先列出缺什么、问你一次再装）。Mac / Linux：见 README 的“安装”。
-            Code signing policy: https://github.com/uesrbai/maimai-ideal-guide#code-signing-policy
+            安装程序未签名：Windows 提示“无法验证发布者”时点“运行”（或“更多信息 → 仍要运行”）。
