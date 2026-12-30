@@ -148,7 +148,7 @@ class MaiigApp(App):
     .hint { color: $text-muted; margin: 0 0 1 0; }
     """
     BINDINGS = [Binding('q', 'quit', '退出'), Binding('f2', 'show_help', '使用说明'),
-                Binding('ctrl+o', 'open_out', '打开输出目录')]
+                Binding('ctrl+o', 'open_out', '打开输出目录'), Binding('ctrl+u', 'update', '检查更新')]
 
     def __init__(self, video=''):
         super().__init__()
@@ -194,6 +194,7 @@ class MaiigApp(App):
                         yield Button('打开输出目录', id='open')
                         yield Button('画面框定位器', id='marker')
                         yield Button('打包分析包', id='pack')
+                        yield Button('贡献数据', id='contrib')
                     yield Static('', id='status')
                     yield DataTable(id='steps', cursor_type='none', zebra_stripes=True)
                     yield RichLog(id='log', wrap=True, markup=False, max_lines=5000)
@@ -287,6 +288,7 @@ class MaiigApp(App):
         yield Footer()
 
     def on_mount(self):
+        self.update_check()
         t = self.query_one('#steps', DataTable)
         t.add_column('步骤', key='title', width=34)
         t.add_column('状态', key='state', width=14)
@@ -504,6 +506,24 @@ class MaiigApp(App):
             self.notify(f'定位器启动失败：{e}', severity='error'); return
         self.log_line('[定位器] 浏览器里按住 I / O / D / R 再点鼠标左键标注；标完回来点“开始”，会用标注初始化')
 
+    @on(Button.Pressed, '#contrib')
+    def make_contrib(self):
+        d = self.out_dir()
+        if not os.path.exists(os.path.join(d, 'work', 'lockJ.npz')):
+            self.notify('先跑完一次“开始”，再贡献数据', severity='warning'); return
+        self.contrib_worker(d)
+
+    @work(thread=True, exclusive=True, group='contrib')
+    def contrib_worker(self, d):
+        import kp_data
+        lg = lambda s: self.call_from_thread(self.log_line, f'[贡献] {s}')
+        try:
+            pack = kp_data.contribution_pack(d, log=lg)
+            kp_data.open_submit_page(pack, log=lg)
+            self.call_from_thread(self.notify, '贡献包已生成，浏览器里打开了提交页面：先看一眼包里的画面，再把 zip 拖进去提交', timeout=20)
+        except Exception as e:
+            self.call_from_thread(self.notify, f'生成失败：{e}', severity='error')
+
     @on(Button.Pressed, '#pack')
     def make_pack(self):
         d = self.out_dir()
@@ -515,6 +535,60 @@ class MaiigApp(App):
             self.notify(f'分析包：{p}')
         except Exception as e:
             self.notify(f'打包失败：{e}', severity='error')
+
+    # ------------------------------------------------------------ 更新
+    @work(thread=True, exclusive=True, group='update')
+    def update_check(self, force=False):
+        """启动时（按设置，默认 12 小时最多一次）在后台检查 GitHub 上有没有新版本 / 新模型。"""
+        try:
+            import updater
+            mode = updater.config()['auto_update']
+            if mode == 'off' and not force:
+                return
+            if not force and not updater.due():
+                return
+            info = updater.check(timeout=6)
+            updater.mark_checked()
+        except Exception as e:
+            if force:
+                self.call_from_thread(self.notify, f'检查更新失败：{e}', severity='warning')
+            return
+        if info.get('error'):
+            if force:
+                self.call_from_thread(self.notify, info['error'], severity='warning')
+            return
+        if not info['code'] and not info['models']:
+            if force:
+                self.call_from_thread(self.notify, '已是最新')
+            return
+        self._update_info = info
+        msg = '；'.join(updater.describe(info))
+        if mode == 'auto' and not force:
+            self.call_from_thread(self.notify, msg + '。正在自动更新…', timeout=8)
+            self.do_update()
+        else:
+            self.call_from_thread(self.notify, msg + '。按 Ctrl+U 更新', timeout=20)
+
+    def action_update(self):
+        if getattr(self, '_update_info', None):
+            self.do_update()
+        else:
+            self.update_check(force=True)
+
+    @work(thread=True, exclusive=True, group='update-run')
+    def do_update(self):
+        import updater
+        info = self._update_info
+        lg = lambda s: self.call_from_thread(self.log_line, f'[更新] {s}')
+        if info['models']:
+            updater.update_models(info, lg)
+        if info['code']:
+            if updater.update_code(info, lg):
+                self.call_from_thread(self.notify, '程序已更新：按 q 退出后重新打开 maiig 生效', timeout=30)
+                self._update_info = None
+                return
+        self._update_info = None
+        self.call_from_thread(self.notify, '更新完成')
 
     @on(Button.Pressed, '#env-refresh')
     def _env(self):

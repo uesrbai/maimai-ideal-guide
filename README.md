@@ -48,6 +48,9 @@
 maiig 装在单独的环境 `~/.maiig/venv` 里，不影响系统的 Python。检测到 NVIDIA / AMD / Intel 显卡或 Mac M 系列芯片时，还会问要不要装 GPU 路线的推理组件（可选）。
 都装好后直接打开交互界面；以后每次也是双击它。只想检查不安装：加 `--check`。
 
+**更新**：启动时（最多每 12 小时一次）检查 GitHub 上有没有新版本和新模型，有就先问你；`maiig update --auto auto` 改成自动更新，`--auto off` 不检查。
+随时手动更新：`maiig update`；界面里按 Ctrl+U。程序从 GitHub 的源码包更新（不需要装 git），模型装到 `~/.maiig/models/`。
+
 **熟悉命令行的话：**
 
 ```bash
@@ -139,10 +142,13 @@ maiig pack ./maiig_out/IMG_5980              # 打包：标注 + 标注帧对照
 愿意让自己的录像帮着改进模型（本项目开源，模型越练越准，大家都受益）：
 
 ```bash
-maiig contribute ./maiig_out/IMG_5980        # 每 10 帧抽 1 帧，带自动生成的 16 点标注，打成训练数据包
+maiig contribute ./maiig_out/IMG_5980 --submit   # 抽帧 + 自动生成的 16 点标注，打成训练数据包（≤ 24 MB），并打开预填好的 Issue 页面
 ```
 
-只在本机生成，**不会自动上传**；看过里面的画面、确认没问题再发给开发者（例如在 GitHub 提 Issue 附上）。
+包只在本机生成，**不会自动上传**：看过里面的画面没问题，把 zip 拖进打开的 Issue 页面提交（界面上是“贡献数据”按钮）。
+仓库每天自动审查一次（格式、标注几何是否一致、和已有数据是否重复、画面里有没有人脸），通过的合入公开的训练数据集
+（Release `dataset`），结果回复在 Issue 里；检测到人脸的转人工确认。维护者用 `maiig model fetch-data` 下载合并后的数据训练模型，
+发布到 Release `models` 后，所有人的客户端会自动拿到新模型。
 
 ### 版式与蒙版
 

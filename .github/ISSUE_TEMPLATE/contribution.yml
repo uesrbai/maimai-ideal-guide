@@ -1,0 +1,45 @@
+name: 训练数据贡献 / Training data contribution
+description: 提交 maiig contribute 生成的贡献包，帮助改进模型和算法 / Submit a pack made by `maiig contribute`
+title: "[贡献] "
+labels: ["contribution"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        感谢帮忙改进 maimai-ideal-guide！这里提交 `maiig contribute 输出目录 --submit` 生成的贡献包（zip，不超过 25 MB）。
+        仓库会**每天自动审查**：检查格式、标注的几何一致性、和已有数据是否重复；画面里检测到人脸时会转人工复核。
+        通过后合入公开的训练数据集（Release `dataset`），结果会回复在这个 Issue 里。
+
+        Thanks for helping! Attach the zip created by `maiig contribute OUT_DIR --submit` (25 MB max). It is reviewed
+        automatically every day (format, label geometry, duplicates; frames with faces go to a human), and merged into the
+        public training dataset (release `dataset`) if it passes.
+  - type: textarea
+    id: pack
+    attributes:
+      label: 贡献包 / Contribution pack
+      description: 把 zip 文件拖到这里，等上传完成（出现链接）再提交 / Drag the zip here and wait for the upload link
+    validations:
+      required: true
+  - type: dropdown
+    id: angle
+    attributes:
+      label: 拍摄角度 / Camera angle
+      options:
+        - 正面 / front
+        - 斜拍（偏左或偏右）/ side
+        - 很斜 / very steep
+        - 其他 / other
+  - type: textarea
+    id: notes
+    attributes:
+      label: 备注 / Notes
+      description: 机台皮肤、遇到的问题等（可选）/ cabinet skin, problems you saw (optional)
+  - type: checkboxes
+    id: consent
+    attributes:
+      label: 同意 / Consent
+      options:
+        - label: 我看过包里的画面，没有不该公开的人脸或个人信息 / I have checked the images; no faces or personal information that should not be public
+          required: true
+        - label: 我同意这些画面和标注被用于训练、评估本项目的模型和算法，并作为本项目（AGPL-3.0）训练数据集的一部分公开 / I agree that these images and labels may be used to train and evaluate this project's models and published as part of its (AGPL-3.0) training dataset
+          required: true

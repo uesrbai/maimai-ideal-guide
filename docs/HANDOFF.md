@@ -451,3 +451,27 @@ python stabilize.py sdr.mp4 lockJ.npz out_stab
 - **贡献包**：`maiig contribute 输出目录` 把结果打成训练数据（每 10 帧 1 帧 + 自动 16 点标注 + 用户标注），只在本机生成，不上传。
 - **还没做**：在 GPU 上正式训练；音符标注与识别；Windows / Mac 启动脚本实机测试；贡献数据的收集渠道（等用户定）。
 
+### 2026-12-30（续）：贡献走 Issue + 每天自动审查合入、客户端自动更新、YOLO 实测、界面窄屏
+
+- **贡献流程**：`maiig contribute 输出目录 --submit`（界面“贡献数据”）→ 包自动压到 ≤ 24 MB（最长边 720、质量 85，超了就减帧；IMG_5142 320 张 14.6 MB）→ 打开预填好的 Issue 表单（`.github/ISSUE_TEMPLATE/contribution.yml`，必须勾选同意）→ 用户把 zip 拖进去。
+- **自动审查**（`.github/workflows/contrib-review.yml`，每天 + 新 Issue / 评论 / 打标签时）：`tools/contrib_bot.py` → `tools/contrib_review.py`：
+  安全（只允许 jpg/json/txt、无 ../、大小上限）、格式、几何（判定点单应残差 < 2% 环半径；按键点换到判定环坐标后半径 1.1~1.6、圆心偏 < 0.35）、内容哈希去重、人脸（YuNet；没有就用 Haar + 眼睛）。
+  通过 → `contrib-<Issue号>.zip` 上传到 Release `dataset` 并更新 `index.json`、回复、打 merged、关闭；有人脸 → needs-review，维护者打 approved 后合入；不通过 → 说明原因、rejected、关闭。
+  实测：IMG_5142 贡献包 320/320 通过；打乱标注的包被拒；重复提交被拒；带 ../ 的恶意包被拒；模拟 GitHub 对象跑通合入流程。
+  只用 Haar 人脸检测时手臂皮肤误报 9 张，加“检测框上半部要有眼睛”后为 0；但贴进画面的小人脸也检不出（宇航员照片 512 px 能检出）——所以工作流里用 YuNet（在 GitHub 的服务器上下载模型；**本环境下载被网络策略拦截，YuNet 这条没有实测**）。
+  **还没在真实仓库上跑过**：第一次运行会创建标签和 Release `dataset`。
+- **数据集 → 模型 → 客户端**：维护者 `maiig model fetch-data 目录` 下载合并 → 在 GPU 上训练 → `bash tools/publish_model.sh kpnet.onnx [best.pt]` 发布到 Release `models` → 客户端自动下载到 `~/.maiig/models/`。
+- **自动更新**（`maimai_rectify/updater.py`，`maiig update [--check|--yes|--auto ask|auto|off]`）：程序比对 GitHub main 最新提交，git 仓库用 `git pull --ff-only`，其他用 pip 装 GitHub 源码包（不需要 git）；模型比对 Release `models` 的资产。
+  启动脚本和界面启动时检查（最多每 12 小时一次，默认先问，可设自动）；界面 Ctrl+U。一键启动脚本改为从 GitHub 源码包安装（仓库是 git clone 时仍装本地源码），之后才能自动更新——**之前用 ZIP 装的用户需要重新下载一次**。
+- **界面窄屏**：用户在 Windows 上反馈“成品”一行显示不全、不能左右滚动。改为每行窗口太窄时可左右滚动，成品和选项分两行，一键出片页可上下滚动；110×34 字符窗口下全部控件可见（无头测试）。
+- **YOLO 实测**（4 核 CPU 训练 1 小时，17 轮，yolo11n-pose 预训练起步）：IMG_4861 验证集 pose mAP50-95 0.92，但单帧像素误差中位 31 px（kpnet 同样 CPU 训练 150 分钟是 14 px）。端到端结果见下。
+  IMG_4861 伪视频端到端（三条路线都没见过这段）：
+
+  | 路线 | 前端（track2）中位 | 最终锁定中位 / p90 | 有位姿的帧 |
+  |---|---|---|---|
+  | CPU（算法） | 4.7 px | 4.4 / 9.2 px | 89% |
+  | GPU（kpnet，CPU 训练 150 分钟） | 4.2 px | 4.2 / 8.7 px | 95% |
+  | YOLO（yolo11n-pose，CPU 训练 60 分钟） | 4.6 px | 4.3 / 8.0 px | 83% |
+
+  模型路线的精度主要来自后面的“校准 + SIFT 细化 + 再校准”，模型负责找到机台；两个模型都只在 CPU 上短时间训练，正式模型要在 GPU 上训练后再比。
+

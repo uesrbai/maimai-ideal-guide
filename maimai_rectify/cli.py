@@ -12,6 +12,7 @@
   maiig compose 输出目录 [-l 版式] [--chart 视频] [--right 素材] [--preview [帧号]]   对已出好的成品重新做版式合成
   maiig layouts                 列出内置版式
   maiig mark 视频 [-o 输出目录]   画面框定位器：浏览器里手动标内框 / 外框 / 判定点 / 分区（之后 maiig run 会用它初始化）
+  maiig update [--check]        更新程序和模型（从 GitHub）；--auto auto 以后启动时自动更新
   maiig contribute 输出目录      把结果打成训练数据贡献包（帮助改进模型；只在本机生成，不上传）
   maiig pack 输出目录 [-o 包.zip] 打包分析包（标注 + 标注帧对照图 + 缩略图 + 日志，不含整段视频），发给开发者改进算法
   maiig steps                   列出全部步骤
@@ -99,6 +100,10 @@ def cmd_model(a):
         if rc == 0:
             print(f'装到默认位置：maiig model install {os.path.join(a.out, "yolo", "weights", "best.pt")}')
         return rc
+    if a.mcmd == 'fetch-data':
+        import kp_fetch
+        kp_fetch.fetch(a.out)
+        return 0
     if a.mcmd == 'install':
         d = os.path.expanduser('~/.maiig/models')
         os.makedirs(d, exist_ok=True)
@@ -249,8 +254,14 @@ def main(argv=None):
     m3 = msub.add_parser('install', help='把训练好的 kpnet.onnx 或 YOLO 的 best.pt 装到 ~/.maiig/models/')
     m3.add_argument('onnx')
     msub.add_parser('check', help='检查 GPU 和模型')
+    m6 = msub.add_parser('fetch-data', help='下载社区贡献的训练数据（Release dataset）合并成一个目录')
+    m6.add_argument('out')
     ct = sub.add_parser('contribute', help='把一次运行的结果打成训练数据贡献包（只在本机生成，不上传）')
     ct.add_argument('out_dir'); ct.add_argument('-o', '--output'); ct.add_argument('--step', type=int, default=10)
+    ct.add_argument('--submit', action='store_true', help='打包后打开预先填好的 GitHub Issue 页面（把 zip 拖进去提交）')
+    up = sub.add_parser('update', help='更新程序和模型（从 GitHub）')
+    up.add_argument('--check', action='store_true', help='只检查'); up.add_argument('--yes', action='store_true', help='不问直接更新')
+    up.add_argument('--auto', choices=['ask', 'auto', 'off'], help='启动时：先问 / 自动更新 / 不检查')
     sub.add_parser('steps', help='列出全部步骤')
     sub.add_parser('check', help='环境检查')
     mt = sub.add_parser('metric', help='对成品跑独立稳定性指标')
@@ -271,9 +282,14 @@ def main(argv=None):
         import marker
         marker.pack(a.out_dir, a.output)
         return 0
+    if a.cmd == 'update':
+        import updater
+        return updater.main((['--check'] if a.check else []) + (['--yes'] if a.yes else []) + (['--auto', a.auto] if a.auto else []))
     if a.cmd == 'contribute':
         import kp_data
-        kp_data.contribution_pack(a.out_dir, a.output, a.step)
+        pack = kp_data.contribution_pack(a.out_dir, a.output, a.step)
+        if a.submit:
+            kp_data.open_submit_page(pack)
         return 0
     if a.cmd == 'model':
         return cmd_model(a)

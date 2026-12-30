@@ -48,6 +48,9 @@ The script checks Python 3.10+, ffmpeg and maiig itself, **lists anything missin
 maiig goes into its own environment `~/.maiig/venv` and does not touch your system Python. If it finds an NVIDIA / AMD / Intel graphics card or an Apple M-series chip, it also offers the optional GPU-route inference component.
 When everything is in place it opens the interactive interface; double-click it again any time. To check without installing, add `--check`.
 
+**Updates**: at start (at most every 12 hours) it checks GitHub for a new version and new models and asks before installing; `maiig update --auto auto` makes it automatic, `--auto off` disables the check.
+Update by hand any time with `maiig update`, or Ctrl+U in the interface. The program updates from GitHub's source archive (no git needed); models go to `~/.maiig/models/`.
+
 **If you are comfortable with the command line:**
 
 ```bash
@@ -139,10 +142,13 @@ The images are frames from your video: look at them before sending. The "Run" pa
 If you want your footage to help improve the model (the project is open source, so a better model helps everyone):
 
 ```bash
-maiig contribute ./maiig_out/IMG_5980        # every 10th frame with automatic 16-point labels, packed as training data
+maiig contribute ./maiig_out/IMG_5980 --submit   # sampled frames + automatic 16-point labels as a training pack (≤ 24 MB), then opens a pre-filled issue
 ```
 
-It is only created on your computer and **never uploaded automatically**; look through the images first, then send it to the developers if you are happy with it (for example attached to a GitHub issue).
+The pack is only created on your computer and **never uploaded automatically**: look through the images, then drag the zip into the issue page that opens (the interface has a "Contribute" button).
+The repository reviews submissions automatically once a day (format, label geometry, duplicates against existing data, faces in the frames); accepted ones join the public training dataset
+(release `dataset`) and the result is posted in the issue; packs with faces go to a human. Maintainers fetch the merged data with `maiig model fetch-data`, train, and publish to the
+release `models`; everyone's client then picks up the new model automatically.
 
 
 ### Layouts and masks

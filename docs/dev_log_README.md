@@ -18,6 +18,14 @@
 
 依赖：Python 3.11+、opencv-python（需要 SIFT，4.4 以上自带）、numpy、ffmpeg。
 
+## v21 Issue 贡献 + 每天自动审查合入、客户端自动更新、窄屏界面、YOLO 实测
+
+- 贡献：`kp_data.contribution_pack(max_mb=24)`、`kp_data.open_submit_page`；`.github/ISSUE_TEMPLATE/contribution.yml`。
+- 审查：`tools/contrib_review.py 包.zip [--index] [--out] [--report]`；`tools/contrib_bot.py`（`--dry-run --zip` 本地试跑）；`.github/workflows/contrib-review.yml`（每天 UTC 19:17，固定 OpenCV 4.x，YuNet 人脸模型）。
+- 数据集：Release `dataset`（`contrib-<Issue号>.zip` + `index.json`）；`maiig model fetch-data 目录`（`kp_fetch.py`）。模型：`tools/publish_model.sh` → Release `models`。
+- 更新：`updater.py`（`check` / `update_code` / `update_models` / `startup`），`~/.maiig/installed.json`、`~/.maiig/config.json`；启动脚本 `check_updates()`；界面 `update_check()`、Ctrl+U。
+- 界面：所有 `.row` 改 `HorizontalScroll`；成品 / 选项分两行；一键出片页 `VerticalScroll`；“贡献数据”按钮。
+
 ## v20 CPU / GPU / YOLO 三条路线；AGPL-3.0；一键启动；歌曲屏；贡献包
 
 - 模型代码：`kpnet.py`（网络、预处理 / 解码、设备选择、ONNX Runtime 推理）、`kp_data.py`（训练数据，`contribution_pack`）、`kp_train.py`（训练、导出 ONNX）、

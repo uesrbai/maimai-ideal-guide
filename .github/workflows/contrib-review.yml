@@ -1,0 +1,41 @@
+# 训练数据贡献：每天自动审查带 contribution 标签的 Issue，通过的合入 Release `dataset`（见 tools/contrib_bot.py）
+name: 审查训练数据贡献
+
+on:
+  schedule:
+    - cron: '17 19 * * *'        # 每天一次（UTC 19:17，北京时间凌晨 3:17）
+  issues:
+    types: [opened, edited, labeled]
+  issue_comment:
+    types: [created]
+  workflow_dispatch:
+
+permissions:
+  contents: write                # 上传到 Release
+  issues: write                  # 回复、打标签、关闭
+
+concurrency:
+  group: contrib-review
+  cancel-in-progress: false
+
+jobs:
+  review:
+    if: >-
+      github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' ||
+      contains(github.event.issue.labels.*.name, 'contribution')
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: 安装依赖
+        run: pip install "opencv-python-headless>=4.8,<5" numpy
+      - name: 下载人脸检测模型（YuNet，下载失败就退回 OpenCV 自带的检测器）
+        run: curl -sSfL -o /tmp/yunet.onnx https://github.com/opencv/opencv_zoo/raw/main/models/face_detection_yunet/face_detection_yunet_2023mar.onnx || rm -f /tmp/yunet.onnx
+      - name: 审查并合入
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          CONTRIB_FACE_MODEL: /tmp/yunet.onnx
+        run: python tools/contrib_bot.py

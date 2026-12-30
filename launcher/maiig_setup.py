@@ -106,14 +106,20 @@ def maiig_installed():
                            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL) == 0
 
 
+def install_source():
+    """脚本所在目录是 git 仓库（开发者）：装本地源码（可编辑）；否则装 GitHub main 分支最新源码包（不需要 git，之后能自动更新）。"""
+    if os.path.isdir(os.path.join(REPO, '.git')):
+        return ['-e', REPO]
+    return [f'{REPO_URL}/archive/refs/heads/main.zip']
+
+
 def ensure_maiig():
     if maiig_installed():
         say(f'✓ maiig 已安装（{VENV}）')
         return True
-    src = REPO if os.path.exists(os.path.join(REPO, 'pyproject.toml')) else f'git+{REPO_URL}'
     say('✗ maiig 还没装')
     steps = [[sys.executable, '-m', 'venv', VENV], [venv_python(), '-m', 'pip', 'install', '-U', 'pip'],
-             [venv_python(), '-m', 'pip', 'install'] + (['-e', src] if src == REPO else [src])]
+             [venv_python(), '-m', 'pip', 'install'] + install_source()]
     if CHECK_ONLY:
         for c in steps:
             say('  安装命令：' + ' '.join(c))
@@ -129,7 +135,19 @@ def ensure_maiig():
         if run(c) != 0:
             say('  安装失败，见上面的错误信息')
             return False
-    return maiig_installed()
+    if maiig_installed():
+        subprocess.call([venv_python(), '-c', 'from maimai_rectify import updater; updater.record_install(); updater.mark_checked()'])
+        return True
+    return False
+
+
+def check_updates():
+    """按设置（~/.maiig/config.json：ask 先问 / auto 自动 / off 不查）检查程序和模型更新；连不上网就跳过。"""
+    if CHECK_ONLY:
+        return
+    rc = subprocess.call([venv_python(), '-m', 'maimai_rectify.updater', '--startup'] + (['--yes'] if YES else []))
+    if rc == 3:
+        say('已更新到最新版本')
 
 
 # ---------------------------------------------------------------- GPU 路线（可选）
@@ -191,6 +209,7 @@ def main():
     if not ok:
         say('还有组件没装好，所以先不启动。装好后重新运行本脚本。')
         return 1
+    check_updates()
     say('启动 maiig …')
     return subprocess.call([venv_maiig()] + PASS)
 
