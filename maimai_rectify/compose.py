@@ -43,6 +43,14 @@ usage:
 import argparse, copy, json, os, subprocess, sys
 import cv2
 import numpy as np
+try:
+    from maimai_rectify import META as _META
+except Exception:          # 直接用 python xxx.py 跑时
+    sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+    try:
+        from maimai_rectify import META as _META
+    except Exception:
+        _META = []
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 LAYOUT_DIR = os.path.join(HERE, 'layouts')
@@ -55,6 +63,14 @@ LAYER_FILES = {'cabinet': ('cabinet', 'rectified.mp4'), 'stab': ('stab', 'stabil
                'screen': ('screen', 'rectified.mp4')}
 # 回正类成品的规范坐标取景（与 render3.VIEWS 一致）：x0, x1, y0, y1（判定环半径）
 CANON_VIEW = {'cabinet': (-2.4, 2.4, -2.5, 2.5), 'screen': (-1.14, 1.14, -1.14, 1.14)}
+CABINET_VIEWS = [(-2.4, 2.4, -2.5, 2.5), (-2.4, 2.4, -3.3, 2.5)]     # 不带 / 带歌曲屏（按画面宽高比认）
+
+
+def canon_view(layer, shape):
+    if layer != 'cabinet':
+        return CANON_VIEW.get(layer)
+    h, w = shape
+    return min(CABINET_VIEWS, key=lambda v: abs((v[3] - v[2]) / (v[1] - v[0]) - h / w))
 
 DEFAULT = {
     'canvas': {'width': 1920, 'height': 1080},
@@ -344,7 +360,7 @@ class Composer:
             self.focus_canvas = None
             if f['shape'] != 'none':
                 if self.main in CANON_VIEW:
-                    x0, x1, y0, y1 = CANON_VIEW[self.main]
+                    x0, x1, y0, y1 = canon_view(self.main, (lh, lw))
                     unit = self.mw / (x1 - x0)               # 每个判定环半径的像素
                     cx, cy = -x0 * unit, -y0 * unit
                 else:
@@ -673,7 +689,7 @@ def compose(out_dir, layout_spec=None, log=print, out_name='composed.mp4', with_
 
     def enc(path, w, h):
         return subprocess.Popen(['ffmpeg', '-v', 'error', '-y', '-f', 'rawvideo', '-pix_fmt', 'bgr24', '-s', f'{w}x{h}',
-                                 '-r', f'{fps}', '-i', '-', '-i', audio, '-map', '0:v', '-map', '1:a?', '-c:v', 'libx264',
+                                 '-r', f'{fps}', '-i', '-', '-i', audio, '-map', '0:v', '-map', '1:a?', *_META, '-c:v', 'libx264',
                                  '-preset', 'veryfast', '-crf', '19', '-pix_fmt', 'yuv420p', '-c:a', 'aac', '-b:a', '160k',
                                  '-shortest', path], stdin=subprocess.PIPE)
     e1 = enc(os.path.join(d, out_name), C.W, C.H)

@@ -18,6 +18,16 @@
 
 依赖：Python 3.11+、opencv-python（需要 SIFT，4.4 以上自带）、numpy、ffmpeg。
 
+## v20 CPU / GPU / YOLO 三条路线；AGPL-3.0；一键启动；歌曲屏；贡献包
+
+- 模型代码：`kpnet.py`（网络、预处理 / 解码、设备选择、ONNX Runtime 推理）、`kp_data.py`（训练数据，`contribution_pack`）、`kp_train.py`（训练、导出 ONNX）、
+  `kp_detect.py`（流水线 detect 步，写 `track.npz` + 模板）、`kp_refine.py`（以模型位姿为起点逐帧 SIFT，多核）、`kp_yolo.py`（YOLO-pose 数据 / 训练 / 推理）。
+- 流水线：`resolve_backend()`；GPU / YOLO 前端 = detect → calibrate → refine → calibrate2；换路线时除视频转换外全部重做（`state.json` 记路线）；步骤签名 `.sig`（选项变了就重做）。
+- 评估：`tools/eval_e2e.py 输出目录 真值.npy`（伪视频各阶段 8 点误差）。
+- 渲染：`VIEWS['cabinet_song']`；compose 按画面宽高比认取景（`canon_view`）。
+- 成品元数据：`maimai_rectify.META`（ffmpeg `-metadata comment=...`）。
+- 启动脚本：`maiig.bat` / `maiig.command` / `maiig.sh` → `launcher/maiig_setup.py`；`.gitattributes` 固定 `.bat` 为 CRLF。
+
 ## v19 真机斜拍、防抖（相似变换 + 原片高频）、画面框定位器 / 分析包、多核
 
 - 校准：`wide_ring_prefix` + `scale_prefix` 预校正；`ring_peaks_ordered` 沿环取 16 个候选峰，枚举 8 个的组合，按强度 − 1.5 × 间隔变化挑，编号起点取滚转最小；`calibrate_views` 带 / 不带预校正都试。

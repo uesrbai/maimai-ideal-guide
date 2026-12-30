@@ -18,6 +18,10 @@
 | `pipeline.py` | 一条命令的流水线：按顺序以子进程调用下表的脚本，结果缓存在 `<输出目录>/work/`，断点续跑，可选步骤失败时走退路 |
 | `tui.py` | 终端交互界面（Textual）：选视频、勾选成品、步骤进度、实时日志、单步执行、版式与蒙版、指标、环境检查 |
 | `marker.py` + `marker.html` | 画面框定位器（`maiig mark`）：本机小网页，按住 I / O / D / R 点鼠标标内框（判定环）、外框（按键中心）、判定点、分区，存 `marks/marks.json`，`track.py auto` 优先用它初始化；`maiig pack` 打分析包（标注帧对照图、标注 vs 算法偏差、日志） |
+| `kpnet.py` | GPU 路线：关键点网络（16 张热力图，约 1.9M 参数）、预处理 / 解码、设备选择（CUDA / ROCm / MPS / DirectML / CPU）、ONNX Runtime 推理 |
+| `kp_data.py` / `kp_train.py` / `kp_detect.py` | 由锁定结果生成训练数据（不用手标）/ 训练并导出 ONNX / 流水线的 detect 步：逐帧 16 个点 → 联合求解 → `work/track2.npz` |
+| `kp_refine.py` | GPU / YOLO 路线：以模型位姿为起点逐帧 SIFT 对准参考模板（多核），之后再校准一次 |
+| `kp_yolo.py` | YOLO 路线（可选）：训练数据转 YOLO-pose 格式、训练（Ultralytics）、推理（和 kpnet 同样输出 16 个点）；类别预留音符 |
 | `parallel.py` | 多核：按帧切段多进程（spawn）/ 线程池，`MAIIG_JOBS` 或 `maiig run -j` 指定核数 |
 | `compose.py` + `layouts/*.json` | 版式合成：成品排进画布，焦点蒙版、区域外模糊 / 压暗 / 着色、自定义蒙版、画中画（可套框图）、贴图、左右外部素材槽位（谱面视频按音频自动对时）；单帧预览、流式整段合成 |
 

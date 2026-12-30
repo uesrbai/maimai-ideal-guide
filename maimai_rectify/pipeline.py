@@ -43,8 +43,9 @@ def expand_modes(modes, layout=None):
 
 
 class Step:
-    def __init__(self, key, title, outputs, inputs, cmd, optional_fail=False, group=None):
+    def __init__(self, key, title, outputs, inputs, cmd, optional_fail=False, group=None, sig=None):
         self.key, self.title = key, title
+        self.sig = sig                    # 影响结果的选项；变了就要重做（存在 <第一个输出>.sig）
         self.group = group                # 同一 group 的相邻步骤互不依赖，同时跑
         self.outputs, self.inputs = outputs, inputs
         self.cmd = cmd                    # callable(ctx) -> list[str] 或 python 函数（返回 None）
@@ -81,10 +82,67 @@ def sdr_cmd(video, out):
             '-preset', 'ultrafast', '-crf', '14', '-c:a', 'copy', out]
 
 
-def build_steps(video, out_dir, modes=('stab', 'cabinet', 'screen'), view_w=720, layout=None, media=None):
+def resolve_backend(backend):
+    """cpu = 传统算法；gpu = 关键点模型（kpnet）；yolo = YOLO-pose 模型（可选备选）；
+    auto = 有 kpnet 模型且有 GPU 用模型，否则算法。返回 ('cpu'|'gpu'|'yolo', 说明)。"""
+    backend = (backend or os.environ.get('MAIIG_BACKEND') or 'auto').lower()
+    if backend == 'cpu':
+        return 'cpu', 'CPU 路线（传统算法）'
+    if backend == 'yolo':
+        try:
+            import kp_yolo
+            yp = kp_yolo.default_yolo_path()
+            import ultralytics  # noqa
+        except Exception:
+            return 'cpu', 'YOLO 路线需要 ultralytics（pip install ultralytics），改用 CPU 路线'
+        if not yp:
+            return 'cpu', 'YOLO 路线的模型不存在（先 maiig model yolo-train），改用 CPU 路线'
+        return 'yolo', f'YOLO 路线（{yp}）'
+    try:
+        import kpnet as kn
+        mp = kn.default_model_path()
+    except Exception:
+        mp = None
+    if backend == 'gpu':
+        if not mp:
+            return 'cpu', 'GPU 路线要求的关键点模型不存在，改用 CPU 路线（先 maiig model train）'
+        return 'gpu', f'GPU 路线（关键点模型 {mp}）'
+    if not mp:
+        return 'cpu', 'CPU 路线（传统算法；没有关键点模型）'
+    try:
+        import onnxruntime as ort
+        prov = [p for p in kn.ORT_ORDER if p in ort.get_available_providers()][0]
+    except Exception:
+        prov = 'CPUExecutionProvider'
+    if prov == 'CPUExecutionProvider':
+        return 'cpu', 'CPU 路线（传统算法；有模型但没检测到 GPU，--backend gpu 可强制用模型）'
+    return 'gpu', f'GPU 路线（关键点模型，{prov}）'
+
+
+def build_steps(video, out_dir, modes=('stab', 'cabinet', 'screen'), view_w=720, layout=None, media=None, backend='cpu',
+                song_screen=True):
     W = os.path.join(out_dir, 'work')
     w = lambda n: os.path.join(W, n)
     sdr = w('sdr.mp4')
+    if backend in ('gpu', 'yolo'):
+        det = ['--detector', 'yolo'] if backend == 'yolo' else []
+        front = [
+            Step('detect', f'模型逐帧找判定点和按键（{"YOLO" if backend == "yolo" else "GPU"} 路线）',
+                 [w('track.npz'), w('track_template.png')], [sdr],
+                 lambda: [PY, _s('kp_detect.py'), sdr, w('track.npz')] + det, sig=f'detector={backend}'),
+            Step('calibrate', '精确校准 8 个判定点（去掉模型的系统偏差）', [w('track_cal.npz'), w('track_cal_template.png')],
+                 [w('track.npz')],
+                 lambda: [PY, _s('calibrate.py'), sdr, w('track.npz'), w('track_cal.npz'), '--debug', w('calibrate.jpg')],
+                 optional_fail=True),
+            Step('refine', '逐帧 SIFT 细化（以模型位姿为起点，多核）', [w('track_ref.npz')], [w('track_cal.npz')],
+                 lambda: [PY, _s('kp_refine.py'), sdr, w('track_cal.npz'), w('track_cal_template.png'), w('track_ref.npz')]),
+            # 细化后位姿稳定，中位图清楚，再校准一次（4861 伪视频：9.9 -> 4.2 px）
+            Step('calibrate2', '再校准一次（细化后更准）', [w('track2.npz')], [w('track_ref.npz')],
+                 lambda: [PY, _s('calibrate.py'), sdr, w('track_ref.npz'), w('track2.npz'), '--debug', w('calibrate2.jpg')],
+                 optional_fail=True),
+        ]
+    else:
+        front = None
     steps = [
         Step('sdr', '转换视频（HDR→SDR、恒定帧率）', [sdr], [video], lambda: sdr_cmd(video, sdr)),
         Step('track', '自动找机台并跟踪', [w('track.npz')], [sdr] + ([os.path.join(out_dir, 'marks', 'marks.json')]
@@ -113,6 +171,8 @@ def build_steps(video, out_dir, modes=('stab', 'cabinet', 'screen'), view_w=720,
              lambda: [PY, _s('dotlock.py'), sdr, w('track2.npz'), w('lockJ.npz'), '--eval', '--init', w('lockSf.npz'),
                       '--joint', w('lockBf.npz'), '--joint-buttons', w('lockJB.npz')]),
     ]
+    if front:
+        steps = [steps[0]] + front + [st for st in steps if st.key not in ('sdr', 'track', 'calibrate', 'rescue')]
     o = lambda *p: os.path.join(out_dir, *p)
     if 'stab' in modes:
         steps.append(Step('stab', '出片：防抖版', [o('stab', 'stabilized.mp4'), o('stab', 'compare.mp4')], [w('lockJ.npz')],
@@ -120,8 +180,10 @@ def build_steps(video, out_dir, modes=('stab', 'cabinet', 'screen'), view_w=720,
     if 'cabinet' in modes:
         steps.append(Step('cabinet', '出片：回正机台版', [o('cabinet', 'rectified.mp4'), o('cabinet', 'compare.mp4')],
                           [w('lockJ.npz'), w('lockJB.npz')],
-                          lambda: [PY, _s('render3.py'), sdr, w('track2.npz'), o('cabinet'), 'cabinet', str(view_w),
-                                   w('lockJ.npz'), w('lockJB.npz')], group='render'))
+                          lambda: [PY, _s('render3.py'), sdr, w('track2.npz'), o('cabinet'),
+                                   'cabinet_song' if song_screen else 'cabinet', str(view_w),
+                                   w('lockJ.npz'), w('lockJB.npz')], group='render',
+                          sig=f'view={"cabinet_song" if song_screen else "cabinet"} w={view_w}'))
     if 'screen' in modes:
         steps.append(Step('screen', '出片：纯屏幕版', [o('screen', 'rectified.mp4'), o('screen', 'compare.mp4')],
                           [w('lockJ.npz'), w('lockJB.npz')],
@@ -144,9 +206,19 @@ def build_steps(video, out_dir, modes=('stab', 'cabinet', 'screen'), view_w=720,
     return steps
 
 
+def _sig_path(step):
+    return step.outputs[0] + '.sig'
+
+
 def up_to_date(step):
     if not all(os.path.exists(p) for p in step.outputs):
         return False
+    if step.sig is not None:
+        try:
+            if open(_sig_path(step)).read() != step.sig:
+                return False
+        except OSError:
+            return False
     t_out = min(os.path.getmtime(p) for p in step.outputs)
     t_in = max((os.path.getmtime(p) for p in step.inputs if os.path.exists(p)), default=0)
     return t_out >= t_in
@@ -159,6 +231,9 @@ def fallback(step, out_dir):
         shutil.copy(os.path.join(W, 'track.npz'), os.path.join(W, 'track_cal.npz'))
         shutil.copy(os.path.join(W, 'track_template.png'), os.path.join(W, 'track_cal_template.png'))
         return '校准没成功，沿用自动粗定位的结果（规范坐标可能略斜，回正版会差一点，防抖版基本不受影响）'
+    if step.key == 'calibrate2':
+        shutil.copy(os.path.join(W, 'track_ref.npz'), os.path.join(W, 'track2.npz'))
+        return '细化后的再校准没成功，沿用细化结果'
     if step.key == 'ringfix':
         shutil.copy(os.path.join(W, 'lockB.npz'), os.path.join(W, 'lockBr.npz'))
         return '键环偏心没量出来（按键大多被挡？），沿用按键层锁定，外圈按键可能略有变形'
@@ -193,7 +268,7 @@ def run_cmd(cmd, log, env=None, proc_holder=None):
 
 
 def run(video, out_dir, modes=('stab', 'cabinet', 'screen'), force=False, only=None, log=print,
-        on_step=None, proc_holder=None, view_w=720, layout=None, media=None):
+        on_step=None, proc_holder=None, view_w=720, layout=None, media=None, backend=None, song_screen=True):
     """跑流水线。on_step(key, state, info)：state ∈ {'skip','run','done','fail','fallback'}。
     only: 只跑这些步骤（单步执行）。返回 (成功?, 成品路径 dict)。"""
     video, out_dir = os.path.abspath(video), os.path.abspath(out_dir)
@@ -212,10 +287,22 @@ def run(video, out_dir, modes=('stab', 'cabinet', 'screen'), force=False, only=N
             logf.write(s + '\n'); logf.flush()
             user_log(s)
     modes = expand_modes(modes, layout)
-    steps = build_steps(video, out_dir, modes, view_w, layout, media)
+    be, why = resolve_backend(backend)
+    log(f'[路线] {why}')
+    prev_state = {}
+    try:
+        prev_state = json.load(open(os.path.join(out_dir, 'work', 'state.json')))
+    except Exception:
+        pass
+    redo_after_sdr = prev_state.get('backend', 'cpu') != be and os.path.exists(os.path.join(out_dir, 'work', 'track2.npz'))
+    if redo_after_sdr:
+        log(f'[路线] 上次用的是 {prev_state.get("backend", "cpu")} 路线，这次 {be}：除视频转换外全部重做')
+    steps = build_steps(video, out_dir, modes, view_w, layout, media, be, song_screen)
     on_step = on_step or (lambda *a: None)
     t_all = time.time()
-    state = dict(video=video, modes=list(modes), started=time.strftime('%Y-%m-%d %H:%M:%S'), steps={})
+    state = dict(video=video, backend=be, modes=list(modes), started=time.strftime('%Y-%m-%d %H:%M:%S'), steps={})
+    if redo_after_sdr or not prev_state:          # 先记下路线，中途中断再跑时不会误判
+        json.dump(dict(prev_state, backend=be), open(os.path.join(out_dir, 'work', 'state.json'), 'w'), ensure_ascii=False, indent=1)
     import parallel
     J = parallel.jobs()
     log(f'[并行] 用 {J} 个核（maiig run -j N 可改）')
@@ -223,7 +310,7 @@ def run(video, out_dir, modes=('stab', 'cabinet', 'screen'), force=False, only=N
     def do(st, nshare=1, tag=''):
         """跑一步，返回 'done' / 'skip' / 'fallback' / 'fail'。nshare：同时在跑的步骤数（平分核数）。"""
         lg = (lambda s: log(f'{tag}{s}')) if tag else log
-        if not force and not only and up_to_date(st):
+        if not force and not only and up_to_date(st) and not (redo_after_sdr and st.key != 'sdr'):
             on_step(st.key, 'skip', '已完成，跳过')
             log(f'[跳过] {st.title}（已有结果）')
             return 'skip'
@@ -249,6 +336,8 @@ def run(video, out_dir, modes=('stab', 'cabinet', 'screen'), force=False, only=N
             on_step(st.key, 'fail', f'退出码 {rc}')
             log(f'[失败] {st.title}（退出码 {rc}，{dt:.0f}s）')
             return 'fail'
+        if st.sig is not None:
+            open(_sig_path(st), 'w').write(st.sig)
         on_step(st.key, 'done', f'{dt:.0f}s')
         log(f'[完成] {st.title}（{dt:.0f}s）')
         return 'done'
@@ -264,7 +353,7 @@ def run(video, out_dir, modes=('stab', 'cabinet', 'screen'), force=False, only=N
             res = {st.key: do(st)}
         else:                                   # 互不依赖的出片步骤：同时跑，平分核数
             from concurrent.futures import ThreadPoolExecutor
-            run_n = sum(1 for b in batch if force or only or not up_to_date(b))
+            run_n = sum(1 for b in batch if force or only or redo_after_sdr or not up_to_date(b))
             with ThreadPoolExecutor(len(batch)) as ex:
                 futs = {b.key: ex.submit(do, b, max(1, run_n), f'[{b.key}] ') for b in batch}
                 res = {k: f.result() for k, f in futs.items()}
@@ -274,6 +363,11 @@ def run(video, out_dir, modes=('stab', 'cabinet', 'screen'), force=False, only=N
             return False, {}
         i += len(batch)
     state['seconds'] = round(time.time() - t_all)
+    try:
+        from maimai_rectify import REPO_URL
+    except Exception:
+        REPO_URL = 'https://github.com/uesrbai/maimai-ideal-guide'
+    log(f'完成，用时 {state["seconds"] // 60} 分 {state["seconds"] % 60} 秒。maimai-ideal-guide：{REPO_URL}')
     json.dump(state, open(os.path.join(out_dir, 'work', 'state.json'), 'w'), ensure_ascii=False, indent=1)
     results = {}
     for m in modes:
@@ -284,5 +378,5 @@ def run(video, out_dir, modes=('stab', 'cabinet', 'screen'), force=False, only=N
     return True, results
 
 
-def step_list(modes=('stab', 'cabinet', 'screen', 'compose'), layout=None):
-    return [(s.key, s.title) for s in build_steps('in.mp4', 'out', expand_modes(modes, layout), layout=layout)]
+def step_list(modes=('stab', 'cabinet', 'screen', 'compose'), layout=None, backend='cpu'):
+    return [(s.key, s.title) for s in build_steps('in.mp4', 'out', expand_modes(modes, layout), layout=layout, backend=backend)]

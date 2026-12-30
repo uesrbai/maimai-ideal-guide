@@ -64,7 +64,10 @@ pipx install git+https://github.com/uesrbai/maimai-ideal-guide     # 推荐：�
 # 或：pip install git+https://github.com/uesrbai/maimai-ideal-guide
 ```
 
-还需要 ffmpeg：macOS `brew install ffmpeg`；Windows 从 ffmpeg.org 下载并加入 PATH；Linux `sudo apt install ffmpeg`。
+还需要 ffmpeg：macOS `brew install ffmpeg`；Windows `winget install Gyan.FFmpeg`；Linux `sudo apt install ffmpeg`。
+
+不熟悉命令行的用户：让他们下载仓库 ZIP，双击 `maiig.bat`（Windows）/ `maiig.command`（Mac），或运行 `bash maiig.sh`（Linux）。
+脚本会逐项询问再安装；你替用户运行时用 `--check` 先只检查，把缺的项目告诉用户，得到同意后再去掉 `--check`（不要用 `--yes` 替用户答应）。
 
 装好后运行 `maiig check` 检查环境（Python 依赖、ffmpeg、HDR 转换用的 zscale）。
 
@@ -82,6 +85,10 @@ maiig mark 视频             # 画面框定位器（用户自己在浏览器里
 maiig pack 输出目录          # 分析包（含视频画面，打包和发送都要用户同意）
 ```
 
+- 路线：`--backend cpu`（传统算法，默认能用）/ `gpu`（关键点模型）/ `yolo`（YOLO-pose，可选）/ `auto`（默认：有模型且有 GPU 时用模型）。
+- 回正机台版默认带上方的歌曲屏；用户不要时加 `--no-song-screen`。
+- 每次跑完日志末尾会打印仓库地址，成品视频的元数据里也写了仓库地址；汇报时可以附上：https://github.com/uesrbai/maimai-ideal-guide`maiig model check` 看用户的 GPU 和模型。
+  训练模型（`maiig model data` / `maiig model train`）要装 PyTorch、占用显卡很久，**执行前要征得同意**，并说明大概要多久。
 - `-m` 的可选值：`stab`（防抖版）、`cabinet`（回正机台版）、`screen`（纯屏幕版）、`compose`（版式合成版，`-l` 指定版式，自动补出需要的底层成品），默认出前三个。
 - 外部素材：`--chart 谱面视频` 放左侧槽位，按音频自动对时；`--right 图片或视频` 放右侧槽位。对时是分段的，会打印每段“主视频几秒～几秒 -> 素材几秒～几秒”、两边的开歌时间和节拍声，以及可信度（high / medium / low）。**把分段结果告诉用户核对（尤其是剪辑过的视频）；可信度低或失败时要说明**，并建议手动填偏移。用户的谱面视频、曲绘只在本机使用，不要上传。
 - 版式合成：`maiig layouts` 列出内置版式；`maiig compose 输出目录 -l 版式 --preview` 先出一帧预览给用户确认，用户同意后再去掉 `--preview` 合成整段。自定义版式照 `docs/layout_example/` 改 JSON（改之前把要改的内容告诉用户）。
@@ -119,4 +126,5 @@ maiig pack 输出目录          # 分析包（含视频画面，打包和发送
 | 日志出现 `[退路]` | 某个可选步骤没成功，用了较保守的结果，成品照常输出；汇报给用户 |
 | 自动找机台失败、或用户说定位不准 | 建议用户运行 `maiig mark 视频`（浏览器里手动标内框 / 外框），标完再跑 `maiig run`。标注要用户自己做，你不要替用户点 |
 | 用户想反馈问题 | `maiig pack 输出目录` 生成分析包。**包里有视频画面**：打包前征得同意，打包后请用户自己看一眼再决定发不发；不要替用户上传 |
+| 用户想帮着改进模型 | `maiig contribute 输出目录` 生成训练数据包（含视频画面）。生成前征得同意；不要替用户上传 |
 | 成品看起来歪或抖 | 把对比视频和 `maiig metric` 的结果给用户看，问是否要换成品种类或反馈问题 |

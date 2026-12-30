@@ -12,6 +12,7 @@
   maiig compose 输出目录 [-l 版式] [--chart 视频] [--right 素材] [--preview [帧号]]   对已出好的成品重新做版式合成
   maiig layouts                 列出内置版式
   maiig mark 视频 [-o 输出目录]   画面框定位器：浏览器里手动标内框 / 外框 / 判定点 / 分区（之后 maiig run 会用它初始化）
+  maiig contribute 输出目录      把结果打成训练数据贡献包（帮助改进模型；只在本机生成，不上传）
   maiig pack 输出目录 [-o 包.zip] 打包分析包（标注 + 标注帧对照图 + 缩略图 + 日志，不含整段视频），发给开发者改进算法
   maiig steps                   列出全部步骤
   maiig check                   环境检查（Python 依赖、ffmpeg）
@@ -54,16 +55,63 @@ def env_report():
         import subprocess
         f = subprocess.run(['ffmpeg', '-hide_banner', '-filters'], capture_output=True, text=True).stdout
         rows.append(('ffmpeg zscale', 'zscale' in f, '可用（HDR 转换要用）' if 'zscale' in f else '缺少：HDR 素材无法色调映射（需要带 libzimg 的 ffmpeg）'))
+    try:
+        import kpnet as kn
+        for name, ok, info in kn.gpu_report():
+            rows.append((name, ok, info))
+    except Exception as e:
+        rows.append(('GPU 路线', False, f'检查失败：{e}'))
     return rows
+
+
+OPTIONAL = ('textual', 'PyTorch（训练）', 'ONNX Runtime（推理）', '关键点模型', 'YOLO 路线（可选）')
 
 
 def cmd_check():
     ok_all = True
     for name, ok, info in env_report():
-        ok_all &= ok or name == 'textual'
+        ok_all &= ok or name in OPTIONAL
         print(f'  {"✓" if ok else "✗"} {name:14} {info}')
-    print('环境正常' if ok_all else '有缺项，见上')
+    print(('环境正常' if ok_all else '有缺项，见上') + '（PyTorch / ONNX Runtime / 关键点模型只有 GPU 路线需要）')
     return 0 if ok_all else 1
+
+
+def cmd_model(a):
+    import subprocess, shutil
+    here = os.path.dirname(os.path.abspath(__file__))
+    if a.mcmd == 'data':
+        cmd = [sys.executable, os.path.join(here, 'kp_data.py'), a.out] + (['--yolo', a.yolo] if a.yolo else [])
+        for v in a.video:
+            cmd += ['--video', v]
+        return subprocess.call(cmd)
+    if a.mcmd == 'train':
+        cmd = [sys.executable, os.path.join(here, 'kp_train.py'), a.data, a.out, '--epochs', str(a.epochs),
+               '--batch', str(a.batch), '--val', a.val] + (['--device', a.device] if a.device else [])
+        rc = subprocess.call(cmd)
+        if rc == 0:
+            print(f'装到默认位置：maiig model install {os.path.join(a.out, "kpnet.onnx")}')
+        return rc
+    if a.mcmd == 'yolo-data':
+        return subprocess.call([sys.executable, os.path.join(here, 'kp_yolo.py'), 'data', a.data, a.out, '--val', a.val])
+    if a.mcmd == 'yolo-train':
+        rc = subprocess.call([sys.executable, os.path.join(here, 'kp_yolo.py'), 'train', a.yolo_dir, a.out,
+                              '--epochs', str(a.epochs), '--model', a.model])
+        if rc == 0:
+            print(f'装到默认位置：maiig model install {os.path.join(a.out, "yolo", "weights", "best.pt")}')
+        return rc
+    if a.mcmd == 'install':
+        d = os.path.expanduser('~/.maiig/models')
+        os.makedirs(d, exist_ok=True)
+        name = 'yolo_pose.pt' if a.onnx.endswith('.pt') else 'kpnet.onnx'
+        shutil.copy(a.onnx, os.path.join(d, name))
+        print(f'已安装：{os.path.join(d, name)}')
+        return 0
+    import kpnet as kn
+    for name, ok, info in kn.gpu_report():
+        print(f'  {"✓" if ok else "·"} {name:18} {info}')
+    import pipeline as pl
+    print('  默认路线：' + pl.resolve_backend('auto')[1])
+    return 0
 
 
 def cmd_steps():
@@ -92,7 +140,8 @@ def cmd_run(a):
     modes = pl.expand_modes(modes, a.layout)
     print(f'视频：{os.path.abspath(a.video)}\n输出：{out}\n成品：{", ".join(pl.OUTPUT_NAMES[m] for m in modes)}'
           + (f'\n版式：{a.layout or "landscape_blur"}' if 'compose' in modes else ''))
-    ok, res = pl.run(a.video, out, modes, force=a.force, only=only, log=print, layout=a.layout, media=media)
+    ok, res = pl.run(a.video, out, modes, force=a.force, only=only, log=print, layout=a.layout, media=media,
+                     backend=a.backend, song_screen=not a.no_song_screen)
     if ok and res:
         print('\n成品：')
         for m, r in res.items():
@@ -162,6 +211,9 @@ def main(argv=None):
     r.add_argument('-m', '--modes', default='stab,cabinet,screen')
     r.add_argument('--force', action='store_true')
     r.add_argument('-j', '--jobs', type=int, default=0, help='用几个核（默认全部；1 = 不并行）')
+    r.add_argument('--no-song-screen', action='store_true', help='回正机台版不带上方歌曲屏（默认带）')
+    r.add_argument('-b', '--backend', default=None, choices=['auto', 'cpu', 'gpu', 'yolo'],
+                   help='cpu = 传统算法；gpu = 关键点模型；yolo = YOLO-pose 模型（可选）；auto（默认）= 有模型且有 GPU 用模型')
     r.add_argument('--only')
     r.add_argument('-l', '--layout')
     r.add_argument('--chart')
@@ -181,6 +233,24 @@ def main(argv=None):
     pk = sub.add_parser('pack', help='打包分析包')
     pk.add_argument('out_dir')
     pk.add_argument('-o', '--output')
+    md = sub.add_parser('model', help='GPU 路线的关键点模型：生成数据 / 训练 / 安装 / 检查')
+    msub = md.add_subparsers(dest='mcmd')
+    m1 = msub.add_parser('data', help='由已锁定的结果生成训练数据')
+    m1.add_argument('out'); m1.add_argument('--yolo'); m1.add_argument('--video', action='append', default=[])
+    m2 = msub.add_parser('train', help='训练（自动用 NVIDIA / AMD / Mac GPU）')
+    m2.add_argument('data'); m2.add_argument('out', nargs='?', default='maiig_model')
+    m2.add_argument('--epochs', type=int, default=60); m2.add_argument('--batch', type=int, default=16)
+    m2.add_argument('--val', default='IMG_4861'); m2.add_argument('--device', default=None)
+    m4 = msub.add_parser('yolo-data', help='把训练数据转成 YOLO-pose 数据集')
+    m4.add_argument('data'); m4.add_argument('out'); m4.add_argument('--val', default='IMG_4861')
+    m5 = msub.add_parser('yolo-train', help='训练 YOLO-pose（需要 pip install ultralytics）')
+    m5.add_argument('yolo_dir'); m5.add_argument('out', nargs='?', default='maiig_yolo')
+    m5.add_argument('--epochs', type=int, default=100); m5.add_argument('--model', default='yolo11n-pose.pt')
+    m3 = msub.add_parser('install', help='把训练好的 kpnet.onnx 或 YOLO 的 best.pt 装到 ~/.maiig/models/')
+    m3.add_argument('onnx')
+    msub.add_parser('check', help='检查 GPU 和模型')
+    ct = sub.add_parser('contribute', help='把一次运行的结果打成训练数据贡献包（只在本机生成，不上传）')
+    ct.add_argument('out_dir'); ct.add_argument('-o', '--output'); ct.add_argument('--step', type=int, default=10)
     sub.add_parser('steps', help='列出全部步骤')
     sub.add_parser('check', help='环境检查')
     mt = sub.add_parser('metric', help='对成品跑独立稳定性指标')
@@ -201,6 +271,12 @@ def main(argv=None):
         import marker
         marker.pack(a.out_dir, a.output)
         return 0
+    if a.cmd == 'contribute':
+        import kp_data
+        kp_data.contribution_pack(a.out_dir, a.output, a.step)
+        return 0
+    if a.cmd == 'model':
+        return cmd_model(a)
     if a.cmd == 'steps':
         return cmd_steps()
     if a.cmd == 'check':

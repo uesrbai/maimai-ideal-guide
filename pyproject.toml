@@ -1,19 +1,27 @@
 [build-system]
-requires = ["setuptools>=64"]
+requires = ["setuptools>=77"]
 build-backend = "setuptools.build_meta"
 
 [project]
 name = "maimai-ideal-guide"
 version = "0.1.0"
-description = "舞萌DX录像防抖 + 正视角还原，纯传统CV，CPU可跑 / maimai DX gameplay video stabilization and front-view rectification"
+description = "舞萌DX录像防抖 + 正视角还原：CPU 走传统算法，GPU 走关键点模型 / maimai DX gameplay video stabilization and front-view rectification (CPU: classical CV, GPU: keypoint model)"
 readme = "README.md"
 requires-python = ">=3.10"
+license = "AGPL-3.0-only"
+license-files = ["LICENSE"]
 dependencies = [
     "numpy>=1.24",
     "scipy>=1.10",
     "opencv-python-headless>=4.5",
     "textual>=0.60",
 ]
+
+[project.optional-dependencies]
+# GPU 路线推理。NVIDIA 装 onnxruntime-gpu，Windows 的 AMD / Intel 装 onnxruntime-directml，Mac 用默认的 onnxruntime（带 CoreML）
+gpu = ["onnxruntime>=1.16"]
+# 训练模型（PyTorch 请按显卡从 pytorch.org 选对应版本：CUDA / ROCm / Mac）
+train = ["torch>=2.1", "onnx>=1.14"]
 
 [project.scripts]
 maiig = "maimai_rectify.cli:main"

@@ -18,6 +18,10 @@ Screen centre at the origin, judgement-ring radius = 1, y pointing down; the 8 j
 | `pipeline.py` | One-command pipeline: calls the scripts below in order as subprocesses, caches results in `<output dir>/work/`, resumes where it stopped, falls back when an optional step fails |
 | `tui.py` | Terminal interface (Textual): pick a video, tick outputs, step progress, live log, single steps, layouts and masks, metrics, environment check |
 | `marker.py` + `marker.html` | Frame marker (`maiig mark`): a local web page; hold I / O / D / R and click to mark the inner frame (judgement ring), outer frame (button centres), dots and regions, saved to `marks/marks.json`; `track.py auto` starts from it when present. `maiig pack` builds an analysis pack (comparison images, marks vs algorithm deviation, logs) |
+| `kpnet.py` | GPU route: keypoint network (16 heatmaps, about 1.9M parameters), pre-/post-processing, device selection (CUDA / ROCm / MPS / DirectML / CPU), ONNX Runtime inference |
+| `kp_data.py` / `kp_train.py` / `kp_detect.py` | Training data from existing locks (no hand labelling) / training and ONNX export / the pipeline's detect step: 16 points per frame → joint solve → `work/track2.npz` |
+| `kp_refine.py` | GPU / YOLO routes: per-frame SIFT alignment to the reference template starting from the model pose (multi-core), then a second calibration |
+| `kp_yolo.py` | YOLO route (optional): converts training data to YOLO-pose format, trains (Ultralytics), infers (same 16-point output as kpnet); classes reserved for notes |
 | `parallel.py` | Multi-core: frame-range chunks in processes (spawn) / thread pools; `MAIIG_JOBS` or `maiig run -j` sets the core count |
 | `compose.py` + `layouts/*.json` | Layout composer: outputs placed on a canvas, focus mask, blurred / dimmed / tinted outside area, custom masks, picture-in-picture (optionally framed), stickers, left/right external media slots (chart video synced by audio); single-frame preview, streamed whole-clip composition |
 

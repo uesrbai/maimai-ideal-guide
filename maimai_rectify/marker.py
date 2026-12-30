@@ -251,6 +251,8 @@ summary.json          环境、视频信息、锁定统计、每个标注帧“�
                       圆心偏了多少（center_offset，环半径 / 像素）、圆不圆（radius_spread）。按键圈偏心就是“外圈按键变形”
 logs/                 运行日志、各步状态、校准诊断图、黑边标定、防抖报告、对时结果
 
+项目仓库：https://github.com/uesrbai/maimai-ideal-guide
+
 注意：frames、contact_sheet 是视频里的画面（可能拍到手、手臂、周围的人），发送前请自己看一眼。
 """
 

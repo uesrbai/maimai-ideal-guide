@@ -23,9 +23,17 @@ usage: python stabilize.py video.mp4 lock.npz out_dir [--mode smooth|tripod]
 writes out_dir/stabilized.mp4, out_dir/compare.mp4 (original | stabilized),
        out_dir/stab_report.txt（含独立稳定性指标，--no-metric 关闭）
 """
-import argparse, os, subprocess
+import argparse, os, subprocess, sys
 import cv2
 import numpy as np
+try:
+    from maimai_rectify import META as _META
+except Exception:          # 直接用 python xxx.py 跑时
+    sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+    try:
+        from maimai_rectify import META as _META
+    except Exception:
+        _META = []
 
 FADE = 12          # frames to ease in/out of segments without a lock
 
@@ -180,7 +188,7 @@ def main():
     def enc(path, w, h):
         return subprocess.Popen(['ffmpeg', '-y', '-loglevel', 'error', '-f', 'rawvideo', '-pix_fmt', 'rgb24',
                                  '-s', f'{w}x{h}', '-r', str(fps), '-i', '-', '-i', a.video, '-map', '0:v',
-                                 '-map', '1:a?', '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '18',
+                                 '-map', '1:a?', *_META, '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '18',
                                  '-pix_fmt', 'yuv420p', '-c:a', 'aac', '-shortest', path], stdin=subprocess.PIPE)
     e1 = enc(os.path.join(a.out, 'stabilized.mp4'), W, H)
     e2 = enc(os.path.join(a.out, 'compare.mp4'), cw, ch)

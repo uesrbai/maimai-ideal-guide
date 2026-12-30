@@ -36,13 +36,27 @@
 
 ## 安装
 
+**最简单：一键启动。** 在 GitHub 页面点 Code → Download ZIP，解压，然后：
+
+| 系统 | 双击 / 运行 |
+|---|---|
+| Windows | 双击 `maiig.bat` |
+| Mac | 双击 `maiig.command`（第一次如果提示“无法验证开发者”：右键 → 打开） |
+| Linux | 终端里 `bash maiig.sh` |
+
+脚本会检查 Python 3.10+、ffmpeg 和 maiig 本身，**缺什么先列出来问你，你确认了才装**（Windows 用 winget，Mac 用 Homebrew，Linux 用系统包管理器）；
+maiig 装在单独的环境 `~/.maiig/venv` 里，不影响系统的 Python。检测到 NVIDIA / AMD / Intel 显卡或 Mac M 系列芯片时，还会问要不要装 GPU 路线的推理组件（可选）。
+都装好后直接打开交互界面；以后每次也是双击它。只想检查不安装：加 `--check`。
+
+**熟悉命令行的话：**
+
 ```bash
 pipx install git+https://github.com/uesrbai/maimai-ideal-guide
 ```
 
 装好后在任意终端都能用 `maiig` 命令。没有 pipx 也可以用 `pip install git+https://github.com/uesrbai/maimai-ideal-guide`。
 
-- 需要 Python 3.10+ 和 ffmpeg：macOS `brew install ffmpeg`；Windows 从 ffmpeg.org 下载并加入 PATH；Linux `sudo apt install ffmpeg`。
+- 需要 Python 3.10+ 和 ffmpeg：macOS `brew install ffmpeg`；Windows `winget install Gyan.FFmpeg`；Linux `sudo apt install ffmpeg`。
 - 运行 `maiig check` 检查环境。
 - 不需要显卡，默认用全部 CPU 核。实测 4 核上三种成品全出约为视频时长的 11 倍（2.4 分钟的真实视频 26 分钟），核越多越快（跟踪等步骤是串行的，提速有上限）。
 
@@ -63,8 +77,42 @@ maiig run IMG_5980.mov                       # 默认三种成品都出，输出
 maiig run IMG_5980.mov -m stab -o out        # 只出防抖版
 maiig metric ./maiig_out/IMG_5980            # 对成品跑独立稳定性指标
 maiig run IMG_5980.mov -j 8                  # 指定用几个核（默认全部）
+maiig run IMG_5980.mov --no-song-screen      # 回正机台版不带上方的歌曲屏（默认带）
 maiig --help
 ```
+
+### CPU 路线和 GPU 路线（模型）
+
+| 路线 | 怎么找机台 | 需要 |
+|---|---|---|
+| CPU（默认） | 传统算法：自动找机台、SIFT 跟踪、校准、找回丢失帧 | 只要上面的安装 |
+| GPU | 关键点模型：每帧直接找 8 个判定点和 8 个按键（被手挡住的点也会推出来），再以它为起点逐帧用 SIFT 细化、校准两次 | 训练好的模型 + ONNX Runtime；有显卡时快得多 |
+| YOLO（可选） | 同上，只是找点的模型换成 Ultralytics YOLO-pose；类别里预留了 tap / hold / 星星等音符，以后有音符标注就能一起识别 | `pip install ultralytics` + 训练好的 YOLO 模型 |
+
+找到点之后的锁定、内外圈联合求解、防抖、回正、版式几条路线完全一样。交互界面“一键出片”页的“路线”下拉框里可以选。
+
+```bash
+maiig run 视频 --backend gpu                 # 用模型（auto：有模型且有 GPU 时自动用）
+maiig model check                            # 看有没有 GPU、模型在哪
+```
+
+训练模型（在有显卡的电脑上；NVIDIA、AMD、Mac M 系列都行，自动识别）：
+
+```bash
+pip install torch onnx onnxruntime          # PyTorch 请按显卡去 pytorch.org 选：CUDA（NVIDIA）/ ROCm（AMD，Linux）/ 默认（Mac）
+maiig model data 数据目录 --yolo YOLO训练集 --video ./maiig_out/IMG_5142   # 用已经锁定好的结果生成训练数据，不用手标
+maiig model train 数据目录                    # 训练，最后导出 kpnet.onnx
+maiig model install maiig_model/kpnet.onnx   # 装到 ~/.maiig/models/，之后 maiig run 自动找到
+
+# YOLO 路线（可选）
+pip install ultralytics
+maiig model yolo-data 数据目录 yolo数据集         # 同一份训练数据转成 YOLO-pose 格式
+maiig model yolo-train yolo数据集                # 训练（会下载 yolo11n-pose 预训练权重）
+maiig model install maiig_yolo/yolo/weights/best.pt
+maiig run 视频 --backend yolo
+```
+
+推理加速：NVIDIA 装 `onnxruntime-gpu`；Windows 上的 AMD / Intel 显卡装 `onnxruntime-directml`；Mac 用默认的 `onnxruntime`（CoreML）。
 
 ### 画面框定位器和分析包
 
@@ -87,6 +135,14 @@ maiig pack ./maiig_out/IMG_5980              # 打包：标注 + 标注帧对照
 
 分析包里每个标注帧都有一张“你的标注 vs 算法结果”对照图，`summary.json` 里有把标注换到正视坐标后的偏差（圆心偏移、圆不圆）。
 包里的图是视频画面，发送前请自己看一眼。交互界面“一键出片”页也有这两个按钮。
+
+愿意让自己的录像帮着改进模型（本项目开源，模型越练越准，大家都受益）：
+
+```bash
+maiig contribute ./maiig_out/IMG_5980        # 每 10 帧抽 1 帧，带自动生成的 16 点标注，打成训练数据包
+```
+
+只在本机生成，**不会自动上传**；看过里面的画面、确认没问题再发给开发者（例如在 GitHub 提 Issue 附上）。
 
 ### 版式与蒙版
 
@@ -201,3 +257,8 @@ docs/             HANDOFF.md（当前状态和验收数字，权威）、开发�
 - 长视频一律流式处理，不整段读进内存。
 - 交付文件名只用字母、数字、空格和 `._-`。
 - 不能出现黑屏或“未锁定”占位，不能有屏幕重影，不加压画面的黑框。
+
+## 许可协议
+
+本项目以 [GNU AGPL-3.0](LICENSE) 开源：可以自由使用、修改、再分发；分发修改版、或把修改版作为网络服务提供给别人用时，
+要以同样的协议公开源代码。仓库：https://github.com/uesrbai/maimai-ideal-guide

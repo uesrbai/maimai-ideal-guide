@@ -177,7 +177,13 @@ class MaiigApp(App):
                         yield Checkbox('回正机台版', True, id='m-cabinet')
                         yield Checkbox('纯屏幕版', False, id='m-screen')
                         yield Checkbox('版式合成版', False, id='m-compose')
+                        yield Checkbox('带歌曲屏', True, id='song')
                         yield Checkbox('全部重做', False, id='force')
+                    with Horizontal(classes='row'):
+                        yield Label('路线')
+                        yield Select([('自动（有模型且有 GPU 用模型）', 'auto'), ('CPU：传统算法', 'cpu'), ('GPU：关键点模型', 'gpu'),
+                                      ('YOLO：YOLO-pose 模型（可选）', 'yolo')],
+                                     value='auto', allow_blank=False, id='backend')
                     with Horizontal(classes='row'):
                         yield Button('开始', variant='success', id='start')
                         yield Button('停止', variant='error', id='stop', disabled=True)
@@ -384,6 +390,17 @@ class MaiigApp(App):
     def video(self):
         return os.path.expanduser(self.query_one('#video', Input).value.strip().strip('"').strip("'"))
 
+    def backend(self):
+        try:
+            return pl.resolve_backend(self.query_one('#backend', Select).value)[0]
+        except Exception:
+            return 'cpu'
+
+    @on(Select.Changed, '#backend')
+    def _backend_changed(self):
+        self.fill_steps()
+        self.query_one('#status', Static).update(pl.resolve_backend(self.query_one('#backend', Select).value)[1])
+
     def fill_steps(self):
         t = self.query_one('#steps', DataTable)
         t.clear()
@@ -391,7 +408,7 @@ class MaiigApp(App):
             lay = self.layout_spec() if 'compose' in self.modes() else None
         except Exception:
             lay = None
-        for k, title in pl.step_list(self.modes() or ('stab',), lay):
+        for k, title in pl.step_list(self.modes() or ('stab',), lay, self.backend()):
             t.add_row(title, ICON['wait'], '', key=k)
 
     def set_step(self, key, state, info):
@@ -402,7 +419,7 @@ class MaiigApp(App):
         except Exception:
             pass
         if state == 'run':
-            self.query_one('#status', Static).update(f'进行中：{dict(pl.step_list()).get(key, key)}')
+            self.query_one('#status', Static).update(f'进行中：{dict(pl.step_list(backend=self.backend())).get(key, key)}')
 
     def log_line(self, s):
         self.query_one('#log', RichLog).write(s)
@@ -543,16 +560,17 @@ class MaiigApp(App):
                 self.query_one('#run-one', Button).disabled = False
                 self.query_one('#stop', Button).disabled = True
                 return
-        self.pipeline_worker(v, self.out_dir(), modes, force, only, layout)
+        self.pipeline_worker(v, self.out_dir(), modes, force, only, layout, self.query_one('#backend', Select).value,
+                             self.query_one('#song', Checkbox).value)
 
     @work(thread=True, exclusive=True)
-    def pipeline_worker(self, video, out, modes, force, only, layout=None):
+    def pipeline_worker(self, video, out, modes, force, only, layout=None, backend=None, song_screen=True):
         t0 = time.time()
         cs = self.call_from_thread
         cs(self.log_line, f'视频：{video}')
         cs(self.log_line, f'输出：{out}')
         try:
-            ok, res = pl.run(video, out, modes, force=force, only=only, layout=layout,
+            ok, res = pl.run(video, out, modes, force=force, only=only, layout=layout, backend=backend, song_screen=song_screen,
                              log=lambda s: cs(self.log_line, s),
                              on_step=lambda k, st, info: cs(self.set_step, k, st, info),
                              proc_holder=self.procs)

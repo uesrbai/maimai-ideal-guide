@@ -22,11 +22,20 @@ writes rectified.mp4, compare.mp4, quality.csv, plate.png
 import os, sys, subprocess, time
 import cv2
 import numpy as np
+try:
+    from maimai_rectify import META as _META
+except Exception:          # 直接用 python xxx.py 跑时
+    sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+    try:
+        from maimai_rectify import META as _META
+    except Exception:
+        _META = []
 
 VIEWS = {                     # x0, x1, y0, y1 in ring radii
     'screen':   (-1.2, 1.2, -1.2, 1.2),
     'buttons':  (-1.62, 1.62, -1.62, 1.62),
     'cabinet':  (-2.4, 2.4, -2.5, 2.5),
+    'cabinet_song': (-2.4, 2.4, -3.3, 2.5),       # 机台 + 上方歌曲屏（副屏，约 y = -3.0 ~ -1.95）
     'portrait': (-1.75, 1.75, -3.8, 2.42),
     'screen_only': (-1.14, 1.14, -1.14, 1.14),   # just the round display, nothing around it
 }
@@ -451,7 +460,7 @@ def main():
         return subprocess.Popen(
             ['ffmpeg', '-v', 'error', '-y', '-f', 'rawvideo', '-pix_fmt', 'bgr24',
              '-s', f'{w}x{h}', '-r', f'{fps}', '-i', '-', '-i', video,
-             '-map', '0:v', '-map', '1:a?', '-c:v', 'libx264', '-preset', 'veryfast',
+             '-map', '0:v', '-map', '1:a?', *_META, '-c:v', 'libx264', '-preset', 'veryfast',
              '-crf', '20', '-pix_fmt', 'yuv420p', '-color_primaries', 'bt709',
              '-color_trc', 'bt709', '-colorspace', 'bt709', '-c:a', 'aac', '-b:a', '160k',
              '-shortest', path], stdin=subprocess.PIPE)

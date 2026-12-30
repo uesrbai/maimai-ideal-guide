@@ -430,3 +430,24 @@ python stabilize.py sdr.mp4 lockJ.npz out_stab
   与单核逐位一致（锁定 npz 全字段、成品抽帧）。4 核：第一轮锁定 240 → 81 s，机台版 403 → ~200 s；IMG_5142（2.4 分钟）全流程 47 → 26 分钟。
   分段并行跟踪试过：只 325 → 250 s，且个别帧和串行不一致，默认关闭（`MAIIG_PARALLEL_TRACK=1`）。仍串行的大头：跟踪 ~325 s、找回选歌/结算 ~250 s。
 - **还没做**：IMG_5575 没跑；跟踪和 relocalize 的并行；画面开歌时刻接进对时（`compose.gameplay_spans` 已能给出判定环可见的时段，还没用于对时）。
+
+### 2026-12-30：CPU / GPU / YOLO 三条路线、AGPL-3.0、一键启动、歌曲屏、贡献包
+
+- **路线**（`maiig run --backend cpu|gpu|yolo|auto`，界面“路线”下拉框）：CPU = 传统算法（默认，始终可用）；GPU = 关键点模型 kpnet；YOLO = Ultralytics YOLO-pose（可选）。
+  模型只替换前端：模型逐帧 16 点 → 校准 → 以模型位姿为起点逐帧 SIFT 细化（多核）→ 再校准 → `track2.npz`，之后完全共用。
+  - kpnet：约 1.9M 参数，16 张热力图（步长 4），输入 288×512；训练数据由锁定结果自动生成（YOLO 训练集 + IMG_5142，2694 张，按键点用按键层）。
+    设备自动选 NVIDIA（CUDA）/ AMD（ROCm；Windows 用 DirectML）/ Mac（MPS；推理 CoreML）/ CPU；推理走 ONNX Runtime。
+  - 只在本环境的 4 核 CPU 上训练了 150 分钟（22 轮，只是验证流程）：没见过的 IMG_4861 上单帧检测误差中位 13.7 px、p90 40 px（1080 宽）。**正式模型要在有 GPU 的机器上训练**。
+  - 关键发现：模型位姿不能直接交给锁定（模板会继承系统偏差，4861 伪视频卡在 25 px）；校准 → SIFT 细化 → 再校准后前端 4.2 px。
+  - **IMG_4861 伪视频（模型没见过）**：最终锁定误差中位 GPU 4.2 / CPU 4.4 px，p90 8.7 / 9.2 px，有位姿的帧 95% / 89%；防抖成品高频 p95 0.23 / 0.17 px。
+  - **IMG_5575 真机（CPU 路线失败：自动初始化把模板对到侧壁上）**：GPU 路线整段跑通，三种成品都出了。两次校准质量 0.99 → 1.60、一致性 0.81；锁定后平均每帧看到 5.5 个判定点（自证）；
+    防抖高频 p95 1.22 → 0.57 px（独立）。拍得极斜（长短轴比约 0.4），回正机台版右侧能看到远侧内壁、歌曲屏略斜，这是平面回正的极限。用时 52 分钟（同时在训练）。
+  - YOLO：数据转换、训练、推理、流水线接入都做了；类别预留 tap / hold / 星星 / touch / break / ex，**还没有音符标注数据，音符识别没做**。CPU 训练结果见下一条。
+- **AGPL-3.0**：`LICENSE`（官方全文）、`pyproject` 的 SPDX 写法、README 中英“许可协议”一节。Ultralytics 同为 AGPL-3.0。
+- **一键启动**：`maiig.bat`（Windows）/ `maiig.command`（Mac）/ `maiig.sh`（Linux）+ `launcher/maiig_setup.py`：检查 Python 3.10+、ffmpeg、maiig、可选 GPU 组件，
+  缺的逐项列出命令并询问，同意后才装（winget / Homebrew / apt 等），maiig 装在 `~/.maiig/venv`，装好直接打开界面；`--check` 只检查。Linux 脚本在隔离的 HOME 里实测通过，`.bat` / `.command` 没有真机测过。
+- **歌曲屏**：回正机台版默认把上方歌曲屏一起框进来（取景 `cabinet_song`，y 到 -3.3），`--no-song-screen` / 界面“带歌曲屏”关掉；选项变了会自动重出（步骤签名 `.sig`）。IMG_5142 上文字清楚。
+- **仓库地址**：每次跑完日志末尾打印；成品视频元数据 `comment` 里写入；分析包说明里写入。画面上不加。
+- **贡献包**：`maiig contribute 输出目录` 把结果打成训练数据（每 10 帧 1 帧 + 自动 16 点标注 + 用户标注），只在本机生成，不上传。
+- **还没做**：在 GPU 上正式训练；音符标注与识别；Windows / Mac 启动脚本实机测试；贡献数据的收集渠道（等用户定）。
+

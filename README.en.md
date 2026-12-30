@@ -36,13 +36,27 @@ where G_s is the screen homography and w is a parallax vector that changes only 
 
 ## Installation
 
+**Easiest: one-click launcher.** On the GitHub page click Code → Download ZIP, unzip, then:
+
+| System | Double-click / run |
+|---|---|
+| Windows | double-click `maiig.bat` |
+| Mac | double-click `maiig.command` (if macOS says the developer cannot be verified the first time: right-click → Open) |
+| Linux | `bash maiig.sh` in a terminal |
+
+The script checks Python 3.10+, ffmpeg and maiig itself, **lists anything missing and asks before installing it** (winget on Windows, Homebrew on Mac, the system package manager on Linux).
+maiig goes into its own environment `~/.maiig/venv` and does not touch your system Python. If it finds an NVIDIA / AMD / Intel graphics card or an Apple M-series chip, it also offers the optional GPU-route inference component.
+When everything is in place it opens the interactive interface; double-click it again any time. To check without installing, add `--check`.
+
+**If you are comfortable with the command line:**
+
 ```bash
 pipx install git+https://github.com/uesrbai/maimai-ideal-guide
 ```
 
 After that the `maiig` command works in any terminal. Without pipx you can use `pip install git+https://github.com/uesrbai/maimai-ideal-guide`.
 
-- Requires Python 3.10+ and ffmpeg: macOS `brew install ffmpeg`; Windows: download from ffmpeg.org and add it to PATH; Linux `sudo apt install ffmpeg`.
+- Requires Python 3.10+ and ffmpeg: macOS `brew install ffmpeg`; Windows `winget install Gyan.FFmpeg`; Linux `sudo apt install ffmpeg`.
 - Run `maiig check` to check the environment.
 - No GPU needed; all CPU cores are used by default. Measured on 4 cores, all three outputs take about 11× the video length (26 minutes for a 2.4-minute real clip); more cores are faster (tracking and a few other steps are serial, so the gain levels off).
 
@@ -63,8 +77,42 @@ maiig run IMG_5980.mov                       # all three outputs by default, int
 maiig run IMG_5980.mov -m stab -o out        # stabilized version only
 maiig metric ./maiig_out/IMG_5980            # independent stability metric on the outputs
 maiig run IMG_5980.mov -j 8                  # number of CPU cores to use (default: all)
+maiig run IMG_5980.mov --no-song-screen      # cabinet version without the song screen above (included by default)
 maiig --help
 ```
+
+### CPU route and GPU route (model)
+
+| Route | How the cabinet is found | Needs |
+|---|---|---|
+| CPU (default) | Classical algorithm: auto-detect, SIFT tracking, calibration, rescue of lost frames | Only the installation above |
+| GPU | Keypoint model: finds the 8 judgement dots and 8 buttons in every frame (inferring the ones covered by hands), then each frame is refined with SIFT from that start and calibrated twice | A trained model + ONNX Runtime; much faster with a graphics card |
+| YOLO (optional) | Same, with Ultralytics YOLO-pose as the point finder; classes for notes (tap / hold / star …) are reserved, so notes can be recognised once note labels exist | `pip install ultralytics` + a trained YOLO model |
+
+After the points are found, locking, the joint inner/outer solve, stabilization, rectification and layouts are identical for all routes. Pick one in the "Route" drop-down on the Run page of the interface.
+
+```bash
+maiig run video --backend gpu                # use the model (auto: used automatically when a model and a GPU exist)
+maiig model check                            # GPU and model status
+```
+
+Training a model (on a machine with a graphics card; NVIDIA, AMD and Apple M-series are detected automatically):
+
+```bash
+pip install torch onnx onnxruntime          # pick the PyTorch build for your GPU at pytorch.org: CUDA (NVIDIA) / ROCm (AMD, Linux) / default (Mac)
+maiig model data data_dir --yolo YOLO_DATASET --video ./maiig_out/IMG_5142   # training data from existing locks, no hand labelling
+maiig model train data_dir                   # train, then export kpnet.onnx
+maiig model install maiig_model/kpnet.onnx   # install to ~/.maiig/models/; maiig run finds it from then on
+
+# YOLO route (optional)
+pip install ultralytics
+maiig model yolo-data data_dir yolo_dataset    # the same training data in YOLO-pose format
+maiig model yolo-train yolo_dataset            # train (downloads yolo11n-pose pretrained weights)
+maiig model install maiig_yolo/yolo/weights/best.pt
+maiig run video --backend yolo
+```
+
+Inference acceleration: `onnxruntime-gpu` for NVIDIA; `onnxruntime-directml` for AMD / Intel GPUs on Windows; the default `onnxruntime` on Mac (CoreML).
 
 ### Frame marker and analysis pack
 
@@ -87,6 +135,14 @@ maiig pack ./maiig_out/IMG_5980              # marks + per-mark comparison image
 
 Each marked frame gets a "your marks vs the algorithm" image; `summary.json` lists the deviation after mapping your marks to the front view (centre offset, roundness).
 The images are frames from your video: look at them before sending. The "Run" page of the interactive UI has buttons for both.
+
+If you want your footage to help improve the model (the project is open source, so a better model helps everyone):
+
+```bash
+maiig contribute ./maiig_out/IMG_5980        # every 10th frame with automatic 16-point labels, packed as training data
+```
+
+It is only created on your computer and **never uploaded automatically**; look through the images first, then send it to the developers if you are happy with it (for example attached to a GitHub issue).
 
 
 ### Layouts and masks
@@ -202,3 +258,9 @@ Done and validated on offline data (training-set frames, pseudo-videos, simulati
 - Long videos are always streamed, never loaded whole into memory.
 - Delivered file names use only letters, digits, spaces and `._-`.
 - No black frames or "not locked" placeholders, no doubled screen, no black frame drawn over the picture.
+
+## License
+
+This project is open source under the [GNU AGPL-3.0](LICENSE): you may use, modify and redistribute it; if you distribute
+a modified version, or offer one to others as a network service, you must publish its source under the same license.
+Repository: https://github.com/uesrbai/maimai-ideal-guide
