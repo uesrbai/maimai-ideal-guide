@@ -21,6 +21,10 @@ writes rectified.mp4, compare.mp4, quality.csv, plate.png
 """
 import os, sys, subprocess, time
 import cv2
+try:
+    import cvio  # noqa: F401  中文路径也能读写图片（Windows）
+except ImportError:
+    from maimai_rectify import cvio  # noqa: F401
 import numpy as np
 try:
     from maimai_rectify import META as _META

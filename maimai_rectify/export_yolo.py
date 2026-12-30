@@ -12,6 +12,10 @@ usage: python export_yolo.py out_dir step clip_dir:screen_lock:button_lock [...]
 import os, sys, random
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import cv2
+try:
+    import cvio  # noqa: F401  中文路径也能读写图片（Windows）
+except ImportError:
+    from maimai_rectify import cvio  # noqa: F401
 import numpy as np
 import render3 as r3
 

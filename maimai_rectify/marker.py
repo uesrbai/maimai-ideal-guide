@@ -17,6 +17,10 @@ marks.json：
 """
 import argparse, json, os, subprocess, sys, threading, time, webbrowser
 from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
+try:
+    import cvio  # noqa: F401  中文路径也能读写图片（Windows）
+except ImportError:
+    from maimai_rectify import cvio  # noqa: F401
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 PAGE = os.path.join(HERE, 'marker.html')
@@ -148,29 +152,50 @@ class Handler(BaseHTTPRequestHandler):
         if self.path == '/fit':
             return self._send(200, json.dumps(dict(ellipse=fit_ellipse(data.get('points', [])))).encode())
         if self.path == '/marks':
-            # 页面上是播放视频（可能是代理）的像素，换成源视频像素再存
-            sx = c['info']['width'] / c['play_info']['width']
-            sy = c['info']['height'] / c['play_info']['height']
-            out = dict(version=1, video=os.path.abspath(c['video']), frame_size=[c['info']['width'], c['info']['height']],
-                       fps=c['info']['fps'], saved=time.strftime('%Y-%m-%d %H:%M:%S'), keyframes=[])
-            for kf in data.get('keyframes', []):
-                sc = lambda pts: [[round(x * sx, 2), round(y * sy, 2)] for x, y in pts]
-                k = dict(frame=int(kf['frame']), time=round(kf['frame'] / c['info']['fps'], 3))
-                for key in ('inner', 'outer'):
-                    if kf.get(key) and kf[key].get('points'):
-                        pts = sc(kf[key]['points'])
-                        k[key] = dict(points=pts, ellipse=fit_ellipse(pts))
-                if kf.get('dots'):
-                    k['dots'] = sc(kf['dots'])
-                if kf.get('regions'):
-                    k['regions'] = [dict(name=r.get('name', '分区'), points=sc(r['points'])) for r in kf['regions'] if r.get('points')]
-                if len(k) > 2:
-                    out['keyframes'].append(k)
-            os.makedirs(os.path.dirname(marks_path(c['out'])), exist_ok=True)
-            json.dump(out, open(marks_path(c['out']), 'w', encoding='utf-8'), ensure_ascii=False, indent=1)
-            return self._send(200, json.dumps(dict(ok=True, path=marks_path(c['out']), keyframes=len(out['keyframes'])),
-                                              ensure_ascii=False).encode())
+            return self._send(200, json.dumps(save_marks(c, data), ensure_ascii=False).encode())
         return self._send(404, b'{}')
+
+
+def make_context(video, out_dir, log=print):
+    """一个视频的标注上下文（浏览器放不了的编码先转代理）。网页服务和单独的定位器共用。"""
+    video, out_dir = os.path.abspath(video), os.path.abspath(out_dir)
+    os.makedirs(out_dir, exist_ok=True)
+    info = video_info(video)
+    play = video if browser_playable(video) else make_proxy(video, out_dir, log)
+    return dict(video=video, out=out_dir, info=info, play=play, play_info=video_info(play))
+
+
+def info_payload(c):
+    return dict(c['info'], video=os.path.basename(c['video']), play_w=c['play_info']['width'], play_h=c['play_info']['height'])
+
+
+def marks_payload(c):
+    """页面加载用：已存的标注换成播放像素。"""
+    return to_play_coords(load_marks(c['out']), c['info'], c['play_info'])
+
+
+def save_marks(c, data):
+    """页面上是播放视频（可能是代理）的像素，换成源视频像素再存。"""
+    sx = c['info']['width'] / c['play_info']['width']
+    sy = c['info']['height'] / c['play_info']['height']
+    out = dict(version=1, video=os.path.abspath(c['video']), frame_size=[c['info']['width'], c['info']['height']],
+               fps=c['info']['fps'], saved=time.strftime('%Y-%m-%d %H:%M:%S'), keyframes=[])
+    for kf in data.get('keyframes', []):
+        sc = lambda pts: [[round(x * sx, 2), round(y * sy, 2)] for x, y in pts]
+        k = dict(frame=int(kf['frame']), time=round(kf['frame'] / c['info']['fps'], 3))
+        for key in ('inner', 'outer'):
+            if kf.get(key) and kf[key].get('points'):
+                pts = sc(kf[key]['points'])
+                k[key] = dict(points=pts, ellipse=fit_ellipse(pts))
+        if kf.get('dots'):
+            k['dots'] = sc(kf['dots'])
+        if kf.get('regions'):
+            k['regions'] = [dict(name=r.get('name', '分区'), points=sc(r['points'])) for r in kf['regions'] if r.get('points')]
+        if len(k) > 2:
+            out['keyframes'].append(k)
+    os.makedirs(os.path.dirname(marks_path(c['out'])), exist_ok=True)
+    json.dump(out, open(marks_path(c['out']), 'w', encoding='utf-8'), ensure_ascii=False, indent=1)
+    return dict(ok=True, path=marks_path(c['out']), keyframes=len(out['keyframes']))
 
 
 def to_play_coords(marks, info, play_info):

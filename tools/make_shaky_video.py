@@ -15,6 +15,9 @@ import argparse, os, subprocess, sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'maimai_rectify'))
 import cv2
+import os as _os, sys as _sys
+_sys.path.insert(0, _os.path.join(_os.path.dirname(_os.path.abspath(__file__)), '..', 'maimai_rectify'))
+import cvio  # noqa: F401  中文路径也能读写图片（Windows）
 import numpy as np
 import yolo_labels as yl
 from shake_metric import gauss_smooth_1d

@@ -3,6 +3,10 @@ black (missing). Reports frames with gaps and the shakiest-free summary.
 usage: python check_disc.py rectified.mp4 [sheet.jpg]"""
 import sys
 import cv2
+try:
+    import cvio  # noqa: F401  中文路径也能读写图片（Windows）
+except ImportError:
+    from maimai_rectify import cvio  # noqa: F401
 import numpy as np
 
 cap = cv2.VideoCapture(sys.argv[1])

@@ -42,6 +42,10 @@ usage:
 """
 import argparse, copy, json, os, subprocess, sys
 import cv2
+try:
+    import cvio  # noqa: F401  中文路径也能读写图片（Windows）
+except ImportError:
+    from maimai_rectify import cvio  # noqa: F401
 import numpy as np
 try:
     from maimai_rectify import META as _META

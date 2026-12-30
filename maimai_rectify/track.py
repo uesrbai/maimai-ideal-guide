@@ -17,6 +17,10 @@ usage: python track.py video.mp4 ref_frame "x1,y1;x2,y2;..." out.npz
 """
 import sys, time
 import cv2
+try:
+    import cvio  # noqa: F401  中文路径也能读写图片（Windows）
+except ImportError:
+    from maimai_rectify import cvio  # noqa: F401
 import numpy as np
 
 SCALE = 0.5            # tracking resolution relative to source

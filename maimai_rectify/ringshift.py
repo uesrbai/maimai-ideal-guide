@@ -18,6 +18,10 @@ usage: python ringshift.py measure render_cabinet.mp4 [polar_debug.jpg]
 import os, sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import cv2
+try:
+    import cvio  # noqa: F401  中文路径也能读写图片（Windows）
+except ImportError:
+    from maimai_rectify import cvio  # noqa: F401
 import numpy as np
 from concentric import median_image, ANG
 from radialfix import profiles, RP, norm

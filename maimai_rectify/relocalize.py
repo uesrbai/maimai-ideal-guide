@@ -14,6 +14,10 @@ writes out.npz: same keys, recovered frames get status 0, far 0, cab_inliers.
 import os, sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import cv2
+try:
+    import cvio  # noqa: F401  中文路径也能读写图片（Windows）
+except ImportError:
+    from maimai_rectify import cvio  # noqa: F401
 import numpy as np
 import render3 as r3
 import dotlock as dl

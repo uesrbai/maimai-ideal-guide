@@ -304,12 +304,34 @@ def up_to_date(step):
     return t_out >= t_in
 
 
+def rebuild_template(sdr, track_npz, out_png):
+    """跟踪模板图缺了（比如旧版本在 Windows 中文路径下没存成）：用跟踪结果里的参考帧和位姿重建，不用重跑跟踪。"""
+    import cv2, numpy as np
+    try:
+        import cvio  # noqa: F401
+    except ImportError:
+        from maimai_rectify import cvio  # noqa: F401
+    d = np.load(track_npz)
+    T, scale, ref = int(d['T']), float(d['scale']), int(d['ref_idx'])
+    cap = cv2.VideoCapture(sdr)
+    cap.set(cv2.CAP_PROP_POS_FRAMES, ref)
+    ok, fr = cap.read()
+    if not ok:
+        raise IOError(f'读不到参考帧 {ref}：{sdr}')
+    g = cv2.resize(cv2.cvtColor(fr, cv2.COLOR_BGR2GRAY), None, fx=scale, fy=scale, interpolation=cv2.INTER_AREA)
+    cv2.imwrite(out_png, cv2.warpPerspective(g, d['H0'], (T, T)))
+    return out_png
+
+
 def fallback(step, out_dir):
     """可选步骤失败时的退路：沿用上一步的结果，流水线照常往下走。"""
     W = os.path.join(out_dir, 'work')
     if step.key == 'calibrate':
         shutil.copy(os.path.join(W, 'track.npz'), os.path.join(W, 'track_cal.npz'))
-        shutil.copy(os.path.join(W, 'track_template.png'), os.path.join(W, 'track_cal_template.png'))
+        tpl = os.path.join(W, 'track_template.png')
+        if not os.path.exists(tpl):
+            rebuild_template(os.path.join(W, 'sdr.mp4'), os.path.join(W, 'track.npz'), tpl)
+        shutil.copy(tpl, os.path.join(W, 'track_cal_template.png'))
         return '校准没成功，沿用自动粗定位的结果（规范坐标可能略斜，回正版会差一点，防抖版基本不受影响）'
     if step.key == 'calibrate2':
         shutil.copy(os.path.join(W, 'track_ref.npz'), os.path.join(W, 'track2.npz'))

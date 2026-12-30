@@ -17,6 +17,10 @@ usage: python radialfix.py measure render_cabinet.mp4 out.npz [debug.jpg]
 import os, sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import cv2
+try:
+    import cvio  # noqa: F401  中文路径也能读写图片（Windows）
+except ImportError:
+    from maimai_rectify import cvio  # noqa: F401
 import numpy as np
 import render3 as r3
 from concentric import median_image, ANG

@@ -24,6 +24,10 @@ render3 applies it in-line when EDGE_FIX=fix.npz.
 import os, sys, subprocess
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import cv2
+try:
+    import cvio  # noqa: F401  中文路径也能读写图片（Windows）
+except ImportError:
+    from maimai_rectify import cvio  # noqa: F401
 import numpy as np
 
 RING_W, R_HI, MARGIN, FEATHER = float(os.environ.get("EDGE_RING_W", 0.0)), 1.75, 0.012, 0.010   # optional black bezel ring width (default none: the outer picture starts right at the crop)

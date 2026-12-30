@@ -6,6 +6,9 @@ usage: python tools/make_fake_video.py DATASET_DIR IMG_5044 out.mp4 out_gt.npy
 import os, sys, subprocess
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import cv2
+import os as _os, sys as _sys
+_sys.path.insert(0, _os.path.join(_os.path.dirname(_os.path.abspath(__file__)), '..', 'maimai_rectify'))
+import cvio  # noqa: F401  中文路径也能读写图片（Windows）
 import numpy as np
 import yolo_labels as yl
 

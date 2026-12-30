@@ -19,6 +19,10 @@ offsets before and (with --eval) after locking.
 import os, sys, time
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import cv2
+try:
+    import cvio  # noqa: F401  中文路径也能读写图片（Windows）
+except ImportError:
+    from maimai_rectify import cvio  # noqa: F401
 import numpy as np
 from scipy.optimize import least_squares
 import render3 as r3

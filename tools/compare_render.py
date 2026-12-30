@@ -8,6 +8,9 @@ import json, os, sys
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE); sys.path.insert(0, os.path.join(HERE, '..', 'maimai_rectify'))
 import cv2
+import os as _os, sys as _sys
+_sys.path.insert(0, _os.path.join(_os.path.dirname(_os.path.abspath(__file__)), '..', 'maimai_rectify'))
+import cvio  # noqa: F401  中文路径也能读写图片（Windows）
 import numpy as np
 import jointlock as jl
 import relief as rl
