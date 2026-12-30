@@ -20,7 +20,7 @@
   screen     纯屏幕版                                               -> screen/rectified.mp4, screen/compare.mp4
   compose    版式合成（画布、焦点蒙版、区域外处理、叠加层，见 compose.py）-> compose/composed.mp4, compose/compare.mp4
 """
-import json, os, shutil, subprocess, sys, time
+import json, re, os, shutil, subprocess, sys, time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 PY = sys.executable
@@ -115,13 +115,21 @@ class Progress:
     def __init__(self):
         self.parts = {}
 
+    PAT = re.compile(r'@progress (\S+?) (\d+) (\d+)(?: (\d+(?:\.\d+)?) (\d+(?:\.\d+)?))?(?=\s|@|$)')
+
     def feed(self, line):
-        p = line.split()
-        if len(p) < 4 or p[0] != '@progress':
-            return False
-        lo, hi = (float(p[4]), float(p[5])) if len(p) >= 6 else (0.0, 1.0)
-        self.parts[p[1]] = (int(p[2]), max(1, int(p[3])), lo, hi)
-        return True
+        """一行里可能有几条（几个子进程同时打印，在 Windows 上会粘成一行），全部认出来；认不出的忽略，绝不抛错。
+        返回去掉进度标记后剩下的文字（可能是空串）。"""
+        rest = line
+        for m in self.PAT.finditer(line):
+            try:
+                lo, hi = (float(m.group(4)), float(m.group(5))) if m.group(4) else (0.0, 1.0)
+                self.parts[m.group(1)] = (int(m.group(2)), max(1, int(m.group(3))), lo, hi)
+            except (TypeError, ValueError):
+                pass
+            rest = rest.replace(m.group(0), '', 1)
+        rest = re.sub(r'@progress\S*', '', rest).strip()
+        return '' if re.fullmatch(r'[\d.\s]*', rest) else rest
 
     def frac(self):
         if not self.parts:
@@ -370,7 +378,8 @@ def run_cmd(cmd, log, env=None, proc_holder=None):
 
 
 def run(video, out_dir, modes=('stab', 'cabinet', 'screen'), force=False, only=None, log=print,
-        on_step=None, proc_holder=None, view_w=720, layout=None, media=None, backend=None, song_screen=True):
+        on_step=None, proc_holder=None, view_w=720, layout=None, media=None, backend=None, song_screen=True,
+        cancel=None, retries=2):
     """跑流水线。on_step(key, state, info)：state ∈ {'skip','run','done','fail','fallback'}。
     only: 只跑这些步骤（单步执行）。返回 (成功?, 成品路径 dict)。"""
     video, out_dir = os.path.abspath(video), os.path.abspath(out_dir)
@@ -489,15 +498,19 @@ def run(video, out_dir, modes=('stab', 'cabinet', 'screen'), force=False, only=N
         last_dec = [-1]
 
         def lg(s):
-            if s.startswith('@progress'):
-                prog.feed(s)
-                f = prog.frac() or 0
-                if int(f * 10) > last_dec[0]:            # 日志里每 10% 记一行
-                    last_dec[0] = int(f * 10)
-                    if 0 < last_dec[0] < 10:
-                        log(f'{tag}  进度 {last_dec[0] * 10}%')
-                return
-            log(f'{tag}{s}' if tag else s)
+            try:
+                if '@progress' in s:
+                    s = prog.feed(s)
+                    f = prog.frac() or 0
+                    if int(f * 10) > last_dec[0]:            # 日志里每 10% 记一行
+                        last_dec[0] = int(f * 10)
+                        if 0 < last_dec[0] < 10:
+                            log(f'{tag}  进度 {last_dec[0] * 10}%')
+                    if not s:
+                        return
+                log(f'{tag}{s}' if tag else s)
+            except Exception:                            # 记日志出问题也不能让流程中断
+                pass
         if not force and not only and up_to_date(st) and not (redo_after_sdr and st.key != 'sdr'):
             on_step(st.key, 'skip', '已完成，跳过')
             log(f'[跳过] {st.title}（已有结果）')
@@ -514,8 +527,22 @@ def run(video, out_dir, modes=('stab', 'cabinet', 'screen'), force=False, only=N
         with lock:
             track['running'][st.key] = (t0, e, prog, st.title)
         env = dict(os.environ, MAIIG_JOBS=str(max(1, J // nshare)))
+        attempt = 0
         try:
-            rc = run_cmd(st.cmd(), lg, env=env, proc_holder=proc_holder)
+            while True:
+                rc = run_cmd(st.cmd(), lg, env=env, proc_holder=proc_holder)
+                ok_now = rc == 0 and all(os.path.exists(p) for p in st.outputs)
+                stopped = cancel is not None and cancel.is_set()
+                if ok_now or stopped or attempt >= retries:
+                    break
+                attempt += 1
+                wait = 5 * attempt
+                log(f'[重试] {st.title}：失败了（退出码 {rc}），{wait} 秒后自动重试（第 {attempt}/{retries} 次）')
+                on_step(st.key, 'progress', f'失败，{wait} 秒后自动重试（第 {attempt}/{retries} 次）')
+                if attempt == retries and J > 1:          # 最后一次用一半的核，避开内存 / 资源不够
+                    env = dict(env, MAIIG_JOBS=str(max(1, int(env.get('MAIIG_JOBS', J)) // 2)))
+                time.sleep(wait)
+                prog.parts.clear()
         finally:
             dt = time.time() - t0
             with lock:

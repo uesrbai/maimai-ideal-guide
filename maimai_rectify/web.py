@@ -39,6 +39,7 @@ class Job:
         self.procs = []
         self.results = {}
         self.marker = None
+        self.cancel = threading.Event()
         self.lock = threading.Lock()
 
     def summary(self):
@@ -124,7 +125,7 @@ class Manager:
                 j.log.append(line)
             try:
                 ok, res = pl.run(j.video, j.out, j.modes, force=j.force, log=log, on_step=on_step,
-                                 proc_holder=j.procs, backend=j.backend, song_screen=j.song)
+                                 proc_holder=j.procs, backend=j.backend, song_screen=j.song, cancel=j.cancel)
             except Exception as e:
                 ok, res = False, {}
                 j.log.append(f'[出错] {e}')
@@ -141,6 +142,7 @@ class Manager:
             if j in self.queue:
                 self.queue.remove(j)
         j.state = 'stopped'
+        j.cancel.set()
         for p in list(j.procs):
             try:
                 if p.poll() is None:

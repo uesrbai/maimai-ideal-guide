@@ -488,4 +488,9 @@ python stabilize.py sdr.mp4 lockJ.npz out_stab
   启动脚本先检查 Python、ffmpeg、maiig、可选 GPU 组件，缺的列成一张清单只问一次（全部 / 只装必需的 / 都不装）；没有 Python 时，`.bat` / `.command` / `.sh` 把 Python、ffmpeg、maiig 一起列出来问一次，装完 Python 后接着装其余的，不再问。
   选“只装必需的”会记住不装 GPU 组件，以后不再问。Windows 上 winget 装完 ffmpeg 后把 `WinGet\Links` 补进当前 PATH，不用重开窗口。
   Linux 脚本在隔离的用户目录里实测：清单只问一次 → 装好 → 启动；再启动不再问。`.bat` / `.command` 没有实机测。
+- **用户 Windows 实测两个问题**：
+  1. 第一轮锁定时流程崩了：`ValueError: could not convert string to float: '1.00@progress'`。几个子进程同时打印进度，在 Windows 上粘成一行，进度解析抛错把流程带崩。改为一行里认出所有进度标记、认不出就忽略、记日志出错也不中断。
+     另加**自动重试**：某一步失败自动重试最多 2 次（间隔 5、10 秒，最后一次用一半的核），用户点停止的不重试；模拟第一次失败测过。
+  2. 装好后新开 PowerShell 输入 `maiig` 找不到：安装时没加进 PATH。改为安装清单里的必需项：Windows 在 `~/.maiig/bin` 放 `maiig.cmd` 并写进用户环境变量 Path（并广播变更），Mac / Linux 在 `~/.local/bin` 放链接并在 shell 配置里加 PATH。
+     Linux 实测新开 shell 能直接 `maiig`；Windows 写注册表那段没有实机测。已经装过的用户下次双击 `maiig.bat` 会在清单里看到这一项。
 

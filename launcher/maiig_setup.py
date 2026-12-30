@@ -152,6 +152,75 @@ def gpu_vendor():
     return None
 
 
+# ---------------------------------------------------------------- 加进 PATH（新开窗口直接输入 maiig）
+
+BIN = os.path.join(BASE, 'bin') if SYS == 'Windows' else os.path.join(HOME, '.local', 'bin')
+
+
+def _win_user_path():
+    import winreg
+    with winreg.OpenKey(winreg.HKEY_CURRENT_USER, 'Environment', 0, winreg.KEY_READ) as k:
+        try:
+            return winreg.QueryValueEx(k, 'Path')[0]
+        except FileNotFoundError:
+            return ''
+
+
+def _rc_files():
+    shell = os.path.basename(os.environ.get('SHELL', ''))
+    names = ['.zshrc'] if (shell == 'zsh' or SYS == 'Darwin') else []
+    names += ['.bashrc', '.profile'] if shell != 'zsh' else ['.zprofile']
+    return [os.path.join(HOME, n) for n in names]
+
+
+PATH_LINE = 'export PATH="$HOME/.local/bin:$PATH"  # maiig'
+
+
+def path_ok():
+    if SYS == 'Windows':
+        shim = os.path.join(BIN, 'maiig.cmd')
+        try:
+            return os.path.exists(shim) and BIN.lower() in _win_user_path().lower()
+        except Exception:
+            return False
+    shim = os.path.join(BIN, 'maiig')
+    if not os.path.exists(shim):
+        return False
+    if BIN in os.environ.get('PATH', '').split(os.pathsep):
+        return True
+    return any(os.path.exists(f) and '.local/bin' in open(f, encoding='utf-8', errors='ignore').read() for f in _rc_files())
+
+
+def add_to_path():
+    os.makedirs(BIN, exist_ok=True)
+    if SYS == 'Windows':
+        open(os.path.join(BIN, 'maiig.cmd'), 'w', encoding='utf-8').write(f'@echo off\r\n"{venv_maiig()}" %*\r\n')
+        import winreg, ctypes
+        cur = _win_user_path()
+        if BIN.lower() not in cur.lower():
+            new = (cur.rstrip(';') + ';' if cur else '') + BIN
+            with winreg.OpenKey(winreg.HKEY_CURRENT_USER, 'Environment', 0, winreg.KEY_SET_VALUE) as k:
+                winreg.SetValueEx(k, 'Path', 0, winreg.REG_EXPAND_SZ, new)
+            try:                                       # 通知系统环境变量变了（新开的窗口就能用）
+                ctypes.windll.user32.SendMessageTimeoutW(0xFFFF, 0x1A, 0, 'Environment', 2, 5000, ctypes.byref(ctypes.c_ulong()))
+            except Exception:
+                pass
+    else:
+        shim = os.path.join(BIN, 'maiig')
+        if os.path.lexists(shim):
+            os.remove(shim)
+        os.symlink(venv_maiig(), shim)
+        if BIN not in os.environ.get('PATH', '').split(os.pathsep):
+            f = _rc_files()[0]
+            txt = open(f, encoding='utf-8', errors='ignore').read() if os.path.exists(f) else ''
+            if '.local/bin' not in txt:
+                with open(f, 'a', encoding='utf-8') as fh:
+                    fh.write('\n' + PATH_LINE + '\n')
+    os.environ['PATH'] = BIN + os.pathsep + os.environ.get('PATH', '')
+    say(f'  已加进 PATH：{BIN}（新开一个窗口就能直接输入 maiig）')
+    return True
+
+
 GPU_NAMES = {'nvidia': 'NVIDIA 显卡', 'apple': 'Mac M 系列芯片', 'amd': 'AMD 显卡', 'intel': 'Intel 显卡'}
 
 
@@ -185,6 +254,10 @@ def plan():
         todo.append(dict(name='maiig 本体和依赖', why=f'numpy、scipy、opencv、textual，约 150 MB，装在单独的环境 {VENV}（不影响系统 Python）',
                          how='pip install ' + ' '.join(install_source()), required=True, do=install_maiig))
         have_ort = False
+    if not path_ok():
+        where = '用户环境变量 Path' if SYS == 'Windows' else ('~/.zshrc' if _rc_files()[0].endswith('zshrc') else '~/' + os.path.basename(_rc_files()[0]))
+        todo.append(dict(name='把 maiig 加进 PATH', why=f'以后新开任何命令行窗口都能直接输入 maiig（改的是 {where}，只影响你这个用户）',
+                         how=f'{BIN} 加进 PATH', required=True, do=add_to_path))
     vendor = gpu_vendor()
     pkg = gpu_pkg(vendor) if vendor else None
     skipped = _cfg().get('skip_gpu_extras')

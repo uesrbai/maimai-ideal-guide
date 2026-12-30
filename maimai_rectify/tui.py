@@ -688,6 +688,7 @@ class MaiigApp(App):
         cs(self.log_line, f'输出：{out}')
         try:
             ok, res = pl.run(video, out, modes, force=force, only=only, layout=layout, backend=backend, song_screen=song_screen,
+                             cancel=self.cancel,
                              log=lambda s: cs(self.log_line, s),
                              on_step=lambda k, st, info: cs(self.set_step, k, st, info),
                              proc_holder=self.procs)
