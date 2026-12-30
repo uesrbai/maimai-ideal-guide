@@ -22,6 +22,8 @@ Screen centre at the origin, judgement-ring radius = 1, y pointing down; the 8 j
 | `kp_data.py` / `kp_train.py` / `kp_detect.py` | Training data from existing locks (no hand labelling) / training and ONNX export / the pipeline's detect step: 16 points per frame → joint solve → `work/track2.npz` |
 | `kp_refine.py` | GPU / YOLO routes: per-frame SIFT alignment to the reference template starting from the model pose (multi-core), then a second calibration |
 | `kp_yolo.py` | YOLO route (optional): converts training data to YOLO-pose format, trains (Ultralytics), infers (same 16-point output as kpnet); classes reserved for notes |
+| `web.py` + `web/` | Web interface (`maiig web`): job queue, progress, stop / resume, upload, file picker, output playback (seekable), frame marker, analysis / contribution packs, updates, stop service, access token |
+| `cvio.py` | Makes `cv2.imread` / `imwrite` work with non-ASCII paths (on Windows the originals fail silently) |
 | `parallel.py` | Multi-core: frame-range chunks in processes (spawn) / thread pools; `MAIIG_JOBS` or `maiig run -j` sets the core count |
 | `compose.py` + `layouts/*.json` | Layout composer: outputs placed on a canvas, focus mask, blurred / dimmed / tinted outside area, custom masks, picture-in-picture (optionally framed), stickers, left/right external media slots (chart video synced by audio); single-frame preview, streamed whole-clip composition |
 

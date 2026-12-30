@@ -84,6 +84,18 @@ maiig run IMG_5980.mov --no-song-screen      # cabinet version without the song 
 maiig --help
 ```
 
+### Web interface
+
+```bash
+maiig web                                    # local only (address and port printed in the terminal; runs until Ctrl+C or "Stop service" in the page)
+maiig web --host 0.0.0.0                     # for phones, the LAN, frp / a domain: prints links with an access token
+```
+
+A light-yellow web interface with a side menu: pick a video (on this computer, or upload from a phone or another computer) → tick outputs, see the time estimate → start;
+while it runs, follow each step's progress and the log and open the frame marker; when done, play the compare video in the page, download outputs, make analysis or contribution packs.
+The page uses relative addresses only, so frp or a reverse proxy can map the port to a domain; when open to the LAN or the internet a token is required (open the `?token=…` link once, the browser remembers it).
+The terminal interface (`maiig`, or double-click `maiig.bat`) still works; both see the same outputs.
+
 ### CPU route and GPU route (model)
 
 | Route | How the cabinet is found | Needs |

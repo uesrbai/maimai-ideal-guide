@@ -12,6 +12,7 @@
   maiig compose 输出目录 [-l 版式] [--chart 视频] [--right 素材] [--preview [帧号]]   对已出好的成品重新做版式合成
   maiig layouts                 列出内置版式
   maiig mark 视频 [-o 输出目录]   画面框定位器：浏览器里手动标内框 / 外框 / 判定点 / 分区（之后 maiig run 会用它初始化）
+  maiig web [--host 0.0.0.0]    打开网页界面（地址、端口打印在终端里；局域网 / frp / 域名访问要口令）
   maiig update [--check]        更新程序和模型（从 GitHub）；--auto auto 以后启动时自动更新
   maiig contribute 输出目录      把结果打成训练数据贡献包（帮助改进模型；只在本机生成，不上传）
   maiig pack 输出目录 [-o 包.zip] 打包分析包（标注 + 标注帧对照图 + 缩略图 + 日志，不含整段视频），发给开发者改进算法
@@ -259,6 +260,12 @@ def main(argv=None):
     ct = sub.add_parser('contribute', help='把一次运行的结果打成训练数据贡献包（只在本机生成，不上传）')
     ct.add_argument('out_dir'); ct.add_argument('-o', '--output'); ct.add_argument('--step', type=int, default=10)
     ct.add_argument('--submit', action='store_true', help='打包后打开预先填好的 GitHub Issue 页面（把 zip 拖进去提交）')
+    wb = sub.add_parser('web', help='打开网页界面（本机服务，打印地址和端口，一直运行到主动停止）')
+    wb.add_argument('--host', default='127.0.0.1', help='127.0.0.1 只给本机；0.0.0.0 给局域网 / frp / 域名（需要口令）')
+    wb.add_argument('--port', type=int, default=8765)
+    wb.add_argument('--out-base', default=None, help='成品保存在哪（默认 ./maiig_out）')
+    wb.add_argument('--token', default=None, help='访问口令（--host 0.0.0.0 时不给就随机生成）')
+    wb.add_argument('--no-browser', action='store_true')
     up = sub.add_parser('update', help='更新程序和模型（从 GitHub）')
     up.add_argument('--check', action='store_true', help='只检查'); up.add_argument('--yes', action='store_true', help='不问直接更新')
     up.add_argument('--auto', choices=['ask', 'auto', 'off'], help='启动时：先问 / 自动更新 / 不检查')
@@ -281,6 +288,10 @@ def main(argv=None):
     if a.cmd == 'pack':
         import marker
         marker.pack(a.out_dir, a.output)
+        return 0
+    if a.cmd == 'web':
+        import web
+        web.serve(a.host, a.port, a.out_base or os.path.join(os.getcwd(), 'maiig_out'), a.token, not a.no_browser)
         return 0
     if a.cmd == 'update':
         import updater

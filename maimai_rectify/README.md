@@ -22,6 +22,8 @@
 | `kp_data.py` / `kp_train.py` / `kp_detect.py` | 由锁定结果生成训练数据（不用手标）/ 训练并导出 ONNX / 流水线的 detect 步：逐帧 16 个点 → 联合求解 → `work/track2.npz` |
 | `kp_refine.py` | GPU / YOLO 路线：以模型位姿为起点逐帧 SIFT 对准参考模板（多核），之后再校准一次 |
 | `kp_yolo.py` | YOLO 路线（可选）：训练数据转 YOLO-pose 格式、训练（Ultralytics）、推理（和 kpnet 同样输出 16 个点）；类别预留音符 |
+| `web.py` + `web/` | 网页界面（`maiig web`）：任务队列、进度、停止 / 继续、上传、选文件、成品播放（支持拖动）、画面框定位器、打包 / 贡献、更新、停止服务、访问口令 |
+| `cvio.py` | 让 `cv2.imread` / `imwrite` 支持中文路径（Windows 上原版会悄悄失败） |
 | `parallel.py` | 多核：按帧切段多进程（spawn）/ 线程池，`MAIIG_JOBS` 或 `maiig run -j` 指定核数 |
 | `compose.py` + `layouts/*.json` | 版式合成：成品排进画布，焦点蒙版、区域外模糊 / 压暗 / 着色、自定义蒙版、画中画（可套框图）、贴图、左右外部素材槽位（谱面视频按音频自动对时）；单帧预览、流式整段合成 |
 
