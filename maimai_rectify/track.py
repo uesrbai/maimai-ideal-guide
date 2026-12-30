@@ -298,6 +298,9 @@ def main():
     inl = np.zeros(n, int)
     rms = np.full(n, np.inf)
 
+    import parallel
+    done = [0]
+
     def run(order, frames_get):
         H = H0.copy()
         last_good = H0.copy()
@@ -306,6 +309,8 @@ def main():
             g = frames_get(i)
             if g is None:
                 break
+            done[0] += 1
+            parallel.progress(done[0], n, lo=0.1, hi=1.0)
             Hn, k, e = trk.step(g, H)
             if k >= 12 and e < 2.5 and sane(Hn, H):
                 # one more iteration from the corrected guess sharpens the fit

@@ -73,6 +73,8 @@ def main():
         if buf and (len(buf) == a.batch or not ok):
             for j, (p, c) in zip(idx, det.detect_batch(buf)):
                 P[j], C[j] = p, c
+            import parallel
+            parallel.progress(i, n, lo=0.0, hi=0.9)
             buf, idx = [], []
             if i % 500 < a.batch:
                 print(f'detect {i}/{n}  ({time.time() - t0:.0f}s)', flush=True)

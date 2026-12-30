@@ -398,6 +398,7 @@ def _eval_range(start, end, video, Hcan, Hnew, JW, live, A, tpls, btpls):
     offb1 = np.full((m, 8, 2), np.nan, np.float32); scb1 = np.zeros((m, 8), np.float32)
     for i, fr in parallel.read_range(video, start, end):
         j = i - start
+        parallel.progress(j + 1, end - start, wid=f'e{start}', lo=0.65, hi=1.0)
         if live[i]:
             pos, sc = find_dots(gray_view(fr, A @ Hnew[i]), tpls)
             off1[j], sc1[j] = pos - EXP, sc
@@ -421,6 +422,7 @@ def _measure_range(start, end, video, Hcan, JW, live, A, tpls, btpls, buttons_on
     nbtn = np.zeros(m, int)
     for i, fr in parallel.read_range(video, start, end):
         j = i - start
+        parallel.progress(j + 1, end - start, wid=start, lo=0.05, hi=0.6)
         if not live[i]:
             continue
         fg = cv2.cvtColor(fr, cv2.COLOR_BGR2GRAY)

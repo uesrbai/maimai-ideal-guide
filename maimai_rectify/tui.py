@@ -290,9 +290,10 @@ class MaiigApp(App):
     def on_mount(self):
         self.update_check()
         t = self.query_one('#steps', DataTable)
-        t.add_column('步骤', key='title', width=34)
-        t.add_column('状态', key='state', width=14)
-        t.add_column('信息', key='info')
+        t.add_column('步骤', key='title', width=30)
+        t.add_column('状态', key='state', width=10)
+        t.add_column('预计 / 进度', key='info', width=34)
+        t.add_column('这一步在做什么', key='desc')
         self.fill_steps()
         e = self.query_one('#env-table', DataTable)
         e.add_column('项目', key='k', width=16)
@@ -402,9 +403,39 @@ class MaiigApp(App):
         except Exception:
             return 'cpu'
 
+    @work(thread=True, exclusive=True, group='plan')
+    def show_plan(self):
+        """填好视频后：每一步预计多久、总共多久（已完成的步骤标“已完成”）。"""
+        v = self.video()
+        if not v or not os.path.exists(v) or self.running:
+            return
+        try:
+            est, total, note = pl.plan(v, self.out_dir(), self.modes() or ('stab',), self.query_one('#backend', Select).value,
+                                       self.query_one('#song', Checkbox).value)
+        except Exception as e:
+            self.call_from_thread(self.query_one('#status', Static).update, f'预估失败：{e}')
+            return
+
+        def apply():
+            t = self.query_one('#steps', DataTable)
+            for k, e in est.items():
+                try:
+                    t.update_cell(k, 'info', '已完成，会跳过' if e is None else f'预计 约 {pl.fmt_dur(e)}')
+                except Exception:
+                    pass
+            self.query_one('#status', Static).update(note)
+        self.call_from_thread(apply)
+
+    @on(Input.Changed, '#video')
+    @on(Input.Changed, '#out')
+    def _video_changed(self):
+        if not self.running:
+            self.set_timer(0.6, self.show_plan)
+
     @on(Select.Changed, '#backend')
     def _backend_changed(self):
         self.fill_steps()
+        self.show_plan()
         self.query_one('#status', Static).update(pl.resolve_backend(self.query_one('#backend', Select).value)[1])
 
     def fill_steps(self):
@@ -415,12 +446,19 @@ class MaiigApp(App):
         except Exception:
             lay = None
         for k, title in pl.step_list(self.modes() or ('stab',), lay, self.backend()):
-            t.add_row(title, ICON['wait'], '', key=k)
+            t.add_row(title, ICON['wait'], '', pl.DESC.get(k, ''), key=k)
 
     def set_step(self, key, state, info):
+        if key == '__total__':                         # 总进度：已用、全部剩余
+            self.query_one('#status', Static).update(info or '')
+            return
         t = self.query_one('#steps', DataTable)
         try:
-            t.update_cell(key, 'state', ICON.get(state, state))
+            if state == 'estimate':                    # 开始前：预计耗时
+                t.update_cell(key, 'info', f'预计 {info}')
+                return
+            if state != 'progress':
+                t.update_cell(key, 'state', ICON.get(state, state))
             t.update_cell(key, 'info', info or '')
         except Exception:
             pass
@@ -456,8 +494,9 @@ class MaiigApp(App):
 
     @on(Checkbox.Changed)
     def _mode(self, ev):
-        if ev.checkbox.id and ev.checkbox.id.startswith('m-') and not self.running:
+        if ev.checkbox.id and (ev.checkbox.id.startswith('m-') or ev.checkbox.id == 'song') and not self.running:
             self.fill_steps()
+            self.show_plan()
 
     @on(Button.Pressed, '#browse')
     def browse(self):

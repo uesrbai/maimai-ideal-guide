@@ -39,6 +39,20 @@ def read_range(video, start, end):
     cap.release()
 
 
+_last = {}
+
+
+def progress(done, total, wid=0, every=1.0, lo=0.0, hi=1.0):
+    """给流水线报进度：打印一行 `@progress 进程号 已完成 总数`（流水线汇总后显示百分比和剩余时间，不进日志）。
+    同一进程最多每 every 秒报一次，最后一帧一定报。lo / hi：这一轮在整个步骤里占的进度区间（一步有几轮时用）。"""
+    import time
+    t = time.time()
+    if done < total and t - _last.get(wid, 0) < every:
+        return
+    _last[wid] = t
+    print(f'@progress {wid} {done} {total} {lo:.2f} {hi:.2f}', flush=True)
+
+
 def _init_worker():
     cv2.setNumThreads(1)            # 进程之间已经并行，每个进程里 OpenCV 再开线程只会互相抢
 

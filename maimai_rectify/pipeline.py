@@ -46,10 +46,90 @@ class Step:
     def __init__(self, key, title, outputs, inputs, cmd, optional_fail=False, group=None, sig=None):
         self.key, self.title = key, title
         self.sig = sig                    # 影响结果的选项；变了就要重做（存在 <第一个输出>.sig）
+        self.desc = DESC.get(key, '')
         self.group = group                # 同一 group 的相邻步骤互不依赖，同时跑
         self.outputs, self.inputs = outputs, inputs
         self.cmd = cmd                    # callable(ctx) -> list[str] 或 python 函数（返回 None）
         self.optional_fail = optional_fail
+
+
+# 每一步在做什么（界面“说明”一栏、命令行 [开始] 行）
+DESC = {
+    'sdr': '把视频转成统一格式（HDR 转普通色彩、固定 29.97 帧/秒），后面每一步都读它',
+    'track': '在画面里找到机台的判定环，再一帧一帧跟住它（只能用一个核）',
+    'calibrate': '把几十帧叠在一起，精确找出 8 个判定点，修正跟踪的整体偏差',
+    'rescue': '把跟踪丢掉的帧（手挡住、画面糊）找回来',
+    'lock1': '每帧对准 8 个判定点，把位置锁到亚像素精度（多核）',
+    'reloc': '找回选歌、结算这些看不到判定环的段落',
+    'lockS': '屏幕层再锁一遍（多核）',
+    'lockB': '按键层单独锁定：按键比屏幕凸出来，位置有视差（多核）',
+    'ringfix': '修正按键圈的偏心，避免外圈按键变形',
+    'fuse': '估计按键层和屏幕层之间的视差，让两层一致',
+    'joint': '判定点和按键一起解每帧的位姿，手挡住一部分也稳（多核）',
+    'stab': '出片：防抖版（保留原视角，只去掉手抖）',
+    'cabinet': '出片：回正机台版（转成正面视角）',
+    'screen': '出片：纯屏幕版（只保留圆形屏幕）',
+    'compose': '出片：版式合成版（画布、蒙版、画中画、谱面视频）',
+    'detect': '模型逐帧找 8 个判定点和 8 个按键（有显卡会快很多）',
+    'refine': '以模型结果为起点，每帧用特征点精确对准（多核）',
+    'calibrate2': '细化后再校准一次，去掉剩下的整体偏差',
+}
+
+# 耗时模型：(每帧秒数, 固定秒数, 是否随核数变快)，基准 = 4 核、720×1280；实测自 IMG_5142（4321 帧）
+COST = {
+    'sdr': (0.0035, 2, False), 'track': (0.072, 30, False), 'calibrate': (0.0, 40, False), 'rescue': (0.006, 8, False),
+    'lock1': (0.017, 30, True), 'reloc': (0.055, 5, False), 'lockS': (0.018, 30, True), 'lockB': (0.017, 30, True),
+    'ringfix': (0.002, 5, False), 'fuse': (0.002, 3, False), 'joint': (0.019, 30, True),
+    'stab': (0.040, 5, True), 'cabinet': (0.055, 10, True), 'screen': (0.058, 10, True), 'compose': (0.10, 5, False),
+    'detect': (0.036, 5, True), 'refine': (0.054, 3, True), 'calibrate2': (0.0, 40, False),
+}
+
+
+def video_frames(video):
+    """(帧数, 宽, 高, 时长秒)；帧数按 29.97 帧/秒（sdr 之后的帧率）算。"""
+    i = ffprobe_info(video)
+    d = i.get('duration') or 0
+    return int(round(d * 30000 / 1001)), i.get('width') or 720, i.get('height') or 1280, d
+
+
+def estimate(key, n, cores, w=720, h=1280, gpu=False):
+    pf, fixed, par = COST.get(key, (0.01, 5, False))
+    if key == 'detect' and gpu:
+        pf = 0.006
+    pix = ((w * h) / (720 * 1280)) ** 0.5            # 分辨率：大部分步骤在固定大小的视图里算，不是线性
+    t = n * pf * pix * ((4.0 / max(cores, 1)) if par else 1.0) + fixed
+    return max(1.0, t)
+
+
+def fmt_dur(s):
+    s = int(round(s))
+    if s < 60:
+        return f'{s} 秒'
+    if s < 3600:
+        return f'{s // 60} 分 {s % 60:02d} 秒' if s < 600 else f'{round(s / 60)} 分钟'
+    return f'{s // 3600} 小时 {round((s % 3600) / 60)} 分'
+
+
+class Progress:
+    """汇总子进程打印的 `@progress 进程号 已完成 总数 lo hi`，给出 0~1 的进度。"""
+    def __init__(self):
+        self.parts = {}
+
+    def feed(self, line):
+        p = line.split()
+        if len(p) < 4 or p[0] != '@progress':
+            return False
+        lo, hi = (float(p[4]), float(p[5])) if len(p) >= 6 else (0.0, 1.0)
+        self.parts[p[1]] = (int(p[2]), max(1, int(p[3])), lo, hi)
+        return True
+
+    def frac(self):
+        if not self.parts:
+            return None
+        groups = {}
+        for d, t, lo, hi in self.parts.values():
+            g = groups.setdefault((lo, hi), [0, 0]); g[0] += d; g[1] += t
+        return max(lo + (hi - lo) * min(1.0, d / t) for (lo, hi), (d, t) in groups.items())
 
 
 def _s(name):
@@ -307,9 +387,95 @@ def run(video, out_dir, modes=('stab', 'cabinet', 'screen'), force=False, only=N
     J = parallel.jobs()
     log(f'[并行] 用 {J} 个核（maiig run -j N 可改）')
 
+    todo = [st for st in steps if not only or st.key in only]
+    will_run = lambda st: force or bool(only) or not up_to_date(st) or (redo_after_sdr and st.key != 'sdr')
+
+    # ---- 耗时预估：按视频帧数、分辨率、核数和路线
+    nf, vw, vh, dur = video_frames(video)
+    gpu = be != 'cpu' and any(k in why for k in ('CUDA', 'ROCM', 'MIGraphX', 'Dml', 'CoreML'))
+    group_n = {}
+    for st in todo:
+        if st.group and will_run(st):
+            group_n[st.group] = group_n.get(st.group, 0) + 1
+    est = {}
+    for st in todo:
+        if will_run(st):
+            k = group_n.get(st.group, 1) if st.group else 1
+            e = estimate(st.key, nf, max(1, J // k), vw, vh, gpu)
+            if st.key == 'cabinet' and song_screen:
+                e *= 1.2
+            est[st.key] = e
+            on_step(st.key, 'estimate', '约 ' + fmt_dur(e))
+
+    def total_left(running):
+        """剩余时间：没开始的按预估（乘上已完成步骤的“实际 / 预估”比例），在跑的按进度；同组出片取最长的。"""
+        scale = min(2.5, max(0.5, track['act'] / track['est'])) if track['est'] > 0 else 1.0
+        serial, groups = 0.0, {}
+        for st in todo:
+            if st.key in track['finished'] or st.key not in est:
+                continue
+            left = running[st.key] if st.key in running else est[st.key] * scale
+            if st.group:
+                groups[st.group] = max(groups.get(st.group, 0.0), left)
+            else:
+                serial += left
+        return serial + sum(groups.values())
+
+    track = dict(act=0.0, est=0.0, finished=set(), running={}, t_all=time.time())
+    if est:
+        tot = total_left({})
+        log(f'[预计] 视频 {fmt_dur(dur)}（约 {nf} 帧，{vw}×{vh}），{J} 核，{"GPU" if gpu else "CPU"}；'
+            f'要跑 {len(est)} 步，预计共约 {fmt_dur(tot)}（只是估计，跑起来会按实际速度修正）')
+        on_step('__total__', 'progress', f'预计共约 {fmt_dur(tot)}')
+
+    import threading
+    lock = threading.Lock()
+
+    def report():
+        with lock:
+            now = time.time()
+            running = {}
+            for key, (t0, e, prog, title) in track['running'].items():
+                el = now - t0
+                f = prog.frac()
+                if f is not None and f > 0.03:
+                    left = el * (1 - f) / f
+                    pct = int(f * 100)
+                else:
+                    left = max(e - el, e * 0.05)
+                    pct = int(min(95, 100 * el / e))
+                running[key] = left
+                on_step(key, 'progress', f'{pct}% · 已用 {fmt_dur(el)} · 剩约 {fmt_dur(left)}')
+            if track['running']:
+                names = '、'.join(v[3] for v in track['running'].values())
+                on_step('__total__', 'progress', f'进行中：{names} · 总共已用 {fmt_dur(now - track["t_all"])} · '
+                                                 f'全部剩约 {fmt_dur(total_left(running))}')
+
+    stop_tick = threading.Event()
+
+    def ticker():
+        while not stop_tick.wait(2.0):
+            try:
+                report()
+            except Exception:
+                pass
+    threading.Thread(target=ticker, daemon=True).start()
+
     def do(st, nshare=1, tag=''):
         """跑一步，返回 'done' / 'skip' / 'fallback' / 'fail'。nshare：同时在跑的步骤数（平分核数）。"""
-        lg = (lambda s: log(f'{tag}{s}')) if tag else log
+        prog = Progress()
+        last_dec = [-1]
+
+        def lg(s):
+            if s.startswith('@progress'):
+                prog.feed(s)
+                f = prog.frac() or 0
+                if int(f * 10) > last_dec[0]:            # 日志里每 10% 记一行
+                    last_dec[0] = int(f * 10)
+                    if 0 < last_dec[0] < 10:
+                        log(f'{tag}  进度 {last_dec[0] * 10}%')
+                return
+            log(f'{tag}{s}' if tag else s)
         if not force and not only and up_to_date(st) and not (redo_after_sdr and st.key != 'sdr'):
             on_step(st.key, 'skip', '已完成，跳过')
             log(f'[跳过] {st.title}（已有结果）')
@@ -320,11 +486,20 @@ def run(video, out_dir, modes=('stab', 'cabinet', 'screen'), force=False, only=N
             log(f'[失败] {st.title}：缺少 {", ".join(os.path.basename(m) for m in missing)}，请先跑前面的步骤')
             return 'fail'
         on_step(st.key, 'run', '')
-        log(f'[开始] {st.title}')
+        e = est.get(st.key, 60.0)
+        log(f'[开始] {st.title}（预计约 {fmt_dur(e)}）：{st.desc}')
         t0 = time.time()
+        with lock:
+            track['running'][st.key] = (t0, e, prog, st.title)
         env = dict(os.environ, MAIIG_JOBS=str(max(1, J // nshare)))
-        rc = run_cmd(st.cmd(), lg, env=env, proc_holder=proc_holder)
-        dt = time.time() - t0
+        try:
+            rc = run_cmd(st.cmd(), lg, env=env, proc_holder=proc_holder)
+        finally:
+            dt = time.time() - t0
+            with lock:
+                track['running'].pop(st.key, None)
+                track['finished'].add(st.key)
+                track['act'] += dt; track['est'] += e
         ok = rc == 0 and all(os.path.exists(p) for p in st.outputs)
         if not ok and st.optional_fail:
             msg = fallback(st, out_dir)
@@ -338,11 +513,10 @@ def run(video, out_dir, modes=('stab', 'cabinet', 'screen'), force=False, only=N
             return 'fail'
         if st.sig is not None:
             open(_sig_path(st), 'w').write(st.sig)
-        on_step(st.key, 'done', f'{dt:.0f}s')
-        log(f'[完成] {st.title}（{dt:.0f}s）')
+        on_step(st.key, 'done', f'用时 {fmt_dur(dt)}')
+        log(f'[完成] {st.title}（用时 {fmt_dur(dt)}，预计 {fmt_dur(e)}）')
         return 'done'
 
-    todo = [st for st in steps if not only or st.key in only]
     i = 0
     while i < len(todo):
         st = todo[i]
@@ -359,9 +533,11 @@ def run(video, out_dir, modes=('stab', 'cabinet', 'screen'), force=False, only=N
                 res = {k: f.result() for k, f in futs.items()}
         state['steps'].update(res)
         if 'fail' in res.values():
+            stop_tick.set()
             json.dump(state, open(os.path.join(out_dir, 'work', 'state.json'), 'w'), ensure_ascii=False, indent=1)
             return False, {}
         i += len(batch)
+    stop_tick.set()
     state['seconds'] = round(time.time() - t_all)
     try:
         from maimai_rectify import REPO_URL
@@ -376,6 +552,44 @@ def run(video, out_dir, modes=('stab', 'cabinet', 'screen'), force=False, only=N
         if os.path.exists(main):
             results[m] = dict(main=main, compare=os.path.join(d, 'compare.mp4'))
     return True, results
+
+
+def plan(video, out_dir, modes=('stab', 'cabinet', 'screen'), backend=None, song_screen=True, layout=None):
+    """开始前的预估：返回 (dict 步骤 -> 预计秒数（已完成的为 None）, 总秒数, 说明文字)。"""
+    import parallel
+    J = parallel.jobs()
+    be, why = resolve_backend(backend)
+    modes = expand_modes(modes, layout)
+    steps = build_steps(video, out_dir, modes, layout=layout, backend=be, song_screen=song_screen)
+    try:
+        prev = json.load(open(os.path.join(out_dir, 'work', 'state.json'))).get('backend', 'cpu')
+    except Exception:
+        prev = be
+    redo = prev != be and os.path.exists(os.path.join(out_dir, 'work', 'track2.npz'))
+    nf, vw, vh, dur = video_frames(video)
+    gpu = be != 'cpu' and any(k in why for k in ('CUDA', 'ROCM', 'MIGraphX', 'Dml', 'CoreML'))
+    run_ = [st for st in steps if not up_to_date(st) or (redo and st.key != 'sdr')]
+    gn = {}
+    for st in run_:
+        if st.group:
+            gn[st.group] = gn.get(st.group, 0) + 1
+    out, serial, groups = {}, 0.0, {}
+    for st in steps:
+        if st not in run_:
+            out[st.key] = None
+            continue
+        e = estimate(st.key, nf, max(1, J // gn.get(st.group, 1)) if st.group else J, vw, vh, gpu)
+        if st.key == 'cabinet' and song_screen:
+            e *= 1.2
+        out[st.key] = e
+        if st.group:
+            groups[st.group] = max(groups.get(st.group, 0), e)
+        else:
+            serial += e
+    total = serial + sum(groups.values())
+    note = (f'视频 {fmt_dur(dur)}（约 {nf} 帧，{vw}×{vh}），{J} 核，{why}：'
+            + (f'要跑 {len(run_)} 步，预计共约 {fmt_dur(total)}' if run_ else '全部已完成'))
+    return out, total, note
 
 
 def step_list(modes=('stab', 'cabinet', 'screen', 'compose'), layout=None, backend='cpu'):

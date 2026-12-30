@@ -21,6 +21,7 @@ def _refine_range(start, end, video, Hs, tpl):
     refined = np.zeros(m, bool)
     for i, fr in parallel.read_range(video, start, end):
         j = i - start
+        parallel.progress(j + 1, end - start, wid=start)
         Hp = Hs[i]
         if not np.isfinite(Hp).all():
             continue

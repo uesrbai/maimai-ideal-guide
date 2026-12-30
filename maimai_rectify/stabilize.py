@@ -218,6 +218,7 @@ def main():
             ok, f = cap.read()
             if not ok:
                 break
+            parallel.progress(i + 1, n, lo=0.35, hi=0.85)
             q.append((i, ex.submit(render_one, i, f)))
             if len(q) >= 2 * nth:
                 flush_one()

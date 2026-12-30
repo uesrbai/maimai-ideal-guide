@@ -574,6 +574,7 @@ def main():
             okf, fr = cap.read()
             if not okf:
                 break
+            parallel.progress(i + 1, n, lo=0.3, hi=1.0)
             q.append((i, ex.submit(render_one, i, fr)))
             if len(q) >= 2 * nth:
                 flush_one()
