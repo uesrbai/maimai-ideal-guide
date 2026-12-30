@@ -44,9 +44,9 @@
 | Mac | 双击 `maiig.command`（第一次如果提示“无法验证开发者”：右键 → 打开） |
 | Linux | 终端里 `bash maiig.sh` |
 
-脚本会检查 Python 3.10+、ffmpeg 和 maiig 本身，**缺什么先列出来问你，你确认了才装**（Windows 用 winget，Mac 用 Homebrew，Linux 用系统包管理器）；
+脚本先把 Python 3.10+、ffmpeg、maiig 本身和可选的 GPU 组件全部检查一遍，**缺的列成一张清单，只问一次**（全部装 / 只装必需的 / 都不装），你确认了才装（Windows 用 winget，Mac 用 Homebrew，Linux 用系统包管理器）；
 maiig 装在单独的环境 `~/.maiig/venv` 里，不影响系统的 Python。检测到 NVIDIA / AMD / Intel 显卡或 Mac M 系列芯片时，还会问要不要装 GPU 路线的推理组件（可选）。
-都装好后直接打开交互界面；以后每次也是双击它。只想检查不安装：加 `--check`。
+都装好后问你打开**终端界面**还是**网页界面**（输入 `2!` 这样后面加感叹号就记住选择，`maiig ui --default ask` 改回每次都问）；以后每次也是双击它。只想检查不安装：加 `--check`。
 
 **更新**：启动时（最多每 12 小时一次）检查 GitHub 上有没有新版本和新模型，有就先问你；`maiig update --auto auto` 改成自动更新，`--auto off` 不检查。
 随时手动更新：`maiig update`；界面里按 Ctrl+U。程序从 GitHub 的源码包更新（不需要装 git），模型装到 `~/.maiig/models/`。

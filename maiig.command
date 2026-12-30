@@ -15,18 +15,25 @@ find_python() {
 
 for b in /opt/homebrew/bin/brew /usr/local/bin/brew; do [ -x "$b" ] && eval "$($b shellenv)"; done
 
+EXTRA=""
 PY=$(find_python) || {
-  echo "✗ 没找到 Python 3.10 或更新的版本（macOS 自带的是 3.9，太旧）"
+  PKGS="python@3.12"; command -v ffmpeg >/dev/null || PKGS="$PKGS ffmpeg"
+  echo "需要安装下面这些（一次问完，装好后直接启动）："
+  command -v brew >/dev/null || echo "  · [必需] Homebrew：Mac 上最常用的软件安装工具（https://brew.sh 的官方安装命令，过程中要输入开机密码）"
+  echo "  · [必需] Python 3.12：macOS 自带的 3.9 太旧"
+  case "$PKGS" in *ffmpeg*) echo "  · [必需] ffmpeg：读写视频要用" ;; esac
+  echo "  · [必需] maiig 本体和依赖：约 150 MB，装在 ~/.maiig/venv（不影响系统 Python）"
+  echo "     brew install $PKGS；然后 pip 安装 maiig"
+  read -r -p "要现在安装吗？[Y/n] " a
+  case "${a:-y}" in [Yy]*|是) ;; *) exit 1 ;; esac
   if ! command -v brew >/dev/null; then
-    echo "  需要先装 Homebrew（Mac 上最常用的软件安装工具，https://brew.sh）"
-    read -r -p "  要现在安装 Homebrew 吗？会执行 brew.sh 上的官方安装命令，过程中要输入开机密码 [Y/n] " a
-    case "${a:-y}" in [Yy]*|是) /bin/bash -c "$(curl -fsSL https://raw.githubusercontent.com/Homebrew/install/HEAD/install.sh)" || exit 1 ;; *) exit 1 ;; esac
+    /bin/bash -c "$(curl -fsSL https://raw.githubusercontent.com/Homebrew/install/HEAD/install.sh)" || exit 1
     for b in /opt/homebrew/bin/brew /usr/local/bin/brew; do [ -x "$b" ] && eval "$($b shellenv)"; done
   fi
-  read -r -p "  要现在用 Homebrew 安装 Python 3.12 吗？将执行：brew install python@3.12 [Y/n] " a
-  case "${a:-y}" in [Yy]*|是) brew install python@3.12 || exit 1 ;; *) exit 1 ;; esac
+  brew install $PKGS || exit 1
   PY=$(find_python) || { echo "  安装后仍找不到 Python 3.10+"; exit 1; }
+  EXTRA="--required"
 }
-"$PY" launcher/maiig_setup.py "$@"
+"$PY" launcher/maiig_setup.py $EXTRA "$@"
 echo
 read -r -p "按回车关闭窗口" _

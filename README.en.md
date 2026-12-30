@@ -44,9 +44,9 @@ where G_s is the screen homography and w is a parallax vector that changes only 
 | Mac | double-click `maiig.command` (if macOS says the developer cannot be verified the first time: right-click → Open) |
 | Linux | `bash maiig.sh` in a terminal |
 
-The script checks Python 3.10+, ffmpeg and maiig itself, **lists anything missing and asks before installing it** (winget on Windows, Homebrew on Mac, the system package manager on Linux).
+The script first checks Python 3.10+, ffmpeg, maiig itself and the optional GPU component, then **lists everything missing and asks once** (install all / required only / none) before installing (winget on Windows, Homebrew on Mac, the system package manager on Linux).
 maiig goes into its own environment `~/.maiig/venv` and does not touch your system Python. If it finds an NVIDIA / AMD / Intel graphics card or an Apple M-series chip, it also offers the optional GPU-route inference component.
-When everything is in place it opens the interactive interface; double-click it again any time. To check without installing, add `--check`.
+When everything is in place it asks whether to open the **terminal interface** or the **web interface** (add `!`, e.g. `2!`, to remember the choice; `maiig ui --default ask` asks again every time); double-click it again any time. To check without installing, add `--check`.
 
 **Updates**: at start (at most every 12 hours) it checks GitHub for a new version and new models and asks before installing; `maiig update --auto auto` makes it automatic, `--auto off` disables the check.
 Update by hand any time with `maiig update`, or Ctrl+U in the interface. The program updates from GitHub's source archive (no git needed); models go to `~/.maiig/models/`.

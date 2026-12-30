@@ -14,15 +14,22 @@ find_python() {
   return 1
 }
 
+EXTRA=""
 PY=$(find_python) || {
-  echo "✗ 没找到 Python 3.10 或更新的版本"
   SUDO=""; [ "$(id -u)" -ne 0 ] && SUDO="sudo"
-  if command -v apt-get >/dev/null; then CMD="$SUDO apt-get install -y python3 python3-venv python3-pip"
-  elif command -v dnf >/dev/null; then CMD="$SUDO dnf install -y python3 python3-pip"
-  elif command -v pacman >/dev/null; then CMD="$SUDO pacman -S --noconfirm python python-pip"
-  else echo "  请用系统的包管理器安装 Python 3.10+ 后重新运行"; exit 1; fi
-  read -r -p "  要现在安装吗？将执行：$CMD [Y/n] " a
+  FF=""; command -v ffmpeg >/dev/null || FF=" ffmpeg"
+  if command -v apt-get >/dev/null; then CMD="$SUDO apt-get install -y python3 python3-venv python3-pip$FF"
+  elif command -v dnf >/dev/null; then CMD="$SUDO dnf install -y python3 python3-pip$FF"
+  elif command -v pacman >/dev/null; then CMD="$SUDO pacman -S --noconfirm python python-pip$FF"
+  else echo "✗ 没找到 Python 3.10 或更新的版本：请用系统的包管理器安装后重新运行"; exit 1; fi
+  echo "需要安装下面这些（一次问完，装好后直接启动）："
+  echo "  1. [必需] Python 3：运行 maiig 要用"
+  [ -n "$FF" ] && echo "  2. [必需] ffmpeg：读写视频要用"
+  echo "  · [必需] maiig 本体和依赖：约 150 MB，装在 ~/.maiig/venv（不影响系统 Python）"
+  echo "     $CMD；然后 pip 安装 maiig"
+  read -r -p "要现在安装吗？[Y/n] " a
   case "${a:-y}" in [Yy]*|是) $CMD || exit 1 ;; *) exit 1 ;; esac
   PY=$(find_python) || { echo "  安装后仍找不到 Python 3.10+"; exit 1; }
+  EXTRA="--required"
 }
-exec "$PY" launcher/maiig_setup.py "$@"
+exec "$PY" launcher/maiig_setup.py $EXTRA "$@"

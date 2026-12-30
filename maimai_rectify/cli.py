@@ -1,6 +1,6 @@
 """maiig：舞萌DX录像防抖 / 正视角还原。
 
-  maiig                         打开终端交互界面
+  maiig                         先选打开终端界面还是网页界面（输入 2! 之类可以记住选择）
   maiig run 视频 [选项]          一条命令跑完全流程（适合脚本和 Agent）
       -o, --out 目录             输出目录（默认 ./maiig_out/<视频名>）
       -m, --modes stab,cabinet,screen,compose   要出的成品（默认 stab,cabinet,screen）
@@ -198,17 +198,57 @@ def cmd_metric(out_dir):
     return 0
 
 
+def open_tui():
+    try:
+        from tui import run_tui
+    except ImportError as e:
+        print(f'终端界面需要 textual：pip install textual（{e}）\n命令行用法：maiig run 视频')
+        return 1
+    return run_tui()
+
+
+def choose_ui():
+    """不带参数运行 maiig：先问打开终端界面还是网页界面（可以记住选择）。"""
+    try:
+        import updater
+        pref = updater.config().get('ui', 'ask')
+    except Exception:
+        updater, pref = None, 'ask'
+    if pref == 'tui':
+        return open_tui()
+    if pref == 'web':
+        import web
+        web.serve()
+        return 0
+    if not sys.stdin.isatty():                  # 没有可交互的终端（被别的程序调用）：直接开终端界面
+        return open_tui()
+    print('maiig：舞萌DX录像防抖 / 正视角还原')
+    print('  1. 终端界面：就在这个窗口里操作（键盘、鼠标都能用）')
+    print('  2. 网页界面：在浏览器里打开，界面更直观；加 --host 0.0.0.0 还能给手机、局域网用（maiig web --host 0.0.0.0）')
+    try:
+        a = input('选哪个？输入 1 或 2，直接回车 = 1；后面加 ! 以后都用它（例如 2!）：').strip()
+    except (EOFError, KeyboardInterrupt):
+        print()
+        return 0
+    remember = a.endswith('!')
+    a = a.rstrip('!').strip() or '1'
+    choice = 'web' if a in ('2', 'web', 'w', '网页') else 'tui'
+    if remember and updater:
+        updater.set_config(ui=choice)
+        print(f'记住了：以后直接打开{"网页" if choice == "web" else "终端"}界面（改回每次都问：maiig ui --default ask）')
+    if choice == 'web':
+        import web
+        web.serve()
+        return 0
+    return open_tui()
+
+
 def main(argv=None):
     argv = sys.argv[1:] if argv is None else argv
     if not argv:
-        try:
-            from tui import run_tui
-        except ImportError as e:
-            print(f'交互界面需要 textual：pip install textual（{e}）\n命令行用法：maiig run 视频')
-            return 1
-        return run_tui()
+        return choose_ui()
     from maimai_rectify import __version__
-    ap = argparse.ArgumentParser(prog='maiig', description='舞萌DX录像防抖 / 正视角还原。不带参数运行打开交互界面。')
+    ap = argparse.ArgumentParser(prog='maiig', description='舞萌DX录像防抖 / 正视角还原。不带参数运行：先选终端界面还是网页界面。')
     ap.add_argument('--version', action='version', version=f'maiig {__version__}')
     sub = ap.add_subparsers(dest='cmd')
     r = sub.add_parser('run', help='一条命令跑完全流程')
@@ -273,7 +313,8 @@ def main(argv=None):
     sub.add_parser('check', help='环境检查')
     mt = sub.add_parser('metric', help='对成品跑独立稳定性指标')
     mt.add_argument('out_dir')
-    sub.add_parser('ui', help='打开交互界面')
+    ui = sub.add_parser('ui', help='打开终端界面')
+    ui.add_argument('--default', choices=['ask', 'tui', 'web'], help='不带参数运行 maiig 时：每次都问 / 直接终端界面 / 直接网页界面')
     a = ap.parse_args(argv)
     if a.cmd == 'run':
         return cmd_run(a)
@@ -311,7 +352,13 @@ def main(argv=None):
     if a.cmd == 'metric':
         return cmd_metric(a.out_dir)
     if a.cmd == 'ui':
-        return main([])
+        if a.default:
+            import updater
+            updater.set_config(ui=a.default)
+            print({'ask': '以后运行 maiig 每次都问打开哪个界面', 'tui': '以后运行 maiig 直接打开终端界面',
+                   'web': '以后运行 maiig 直接打开网页界面'}[a.default])
+            return 0
+        return open_tui()
     ap.print_help()
     return 0
 

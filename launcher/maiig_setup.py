@@ -6,10 +6,12 @@
   3. 可选：GPU 路线组件（按显卡选 onnxruntime-gpu / onnxruntime-directml / onnxruntime），也要用户确认
   4. 打开 maiig 交互界面（或把命令行参数原样交给 maiig）
 
-每一项安装前都会列出要执行的命令并询问；回答 n 就跳过，不会偷偷装东西。
-  python maiig_setup.py [--yes] [--check] [maiig 的参数...]
-    --yes    所有询问都回答“是”（给熟悉的用户 / 脚本用）
-    --check  只检查、列出缺什么，不安装、不启动
+先把所有项目检查一遍，缺的列成一张清单（必需 / 可选、要执行的命令），只问一次：全部装 / 只装必需的 / 都不装。
+不会偷偷装东西。
+  python maiig_setup.py [--yes] [--check] [--required] [maiig 的参数...]
+    --yes       全部装，不问
+    --required  只装必需的，不问（启动脚本装完 Python 后用，因为已经问过了）
+    --check     只检查、列出缺什么，不安装、不启动
 """
 import os, platform, shutil, subprocess, sys
 
@@ -22,7 +24,8 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.dirname(HERE)      # 脚本在仓库里时，从本地装（改了代码立即生效）
 YES = '--yes' in sys.argv
 CHECK_ONLY = '--check' in sys.argv
-PASS = [a for a in sys.argv[1:] if a not in ('--yes', '--check')]
+REQUIRED_ONLY = '--required' in sys.argv          # 启动脚本刚装完 Python 时用：必需的已经问过了，不再问
+PASS = [a for a in sys.argv[1:] if a not in ('--yes', '--check', '--required')]
 
 
 def say(s=''):
@@ -73,28 +76,12 @@ def ffmpeg_install_cmd():
     return None
 
 
-def ensure_ffmpeg():
-    if ffmpeg_ok():
-        say('✓ ffmpeg 已安装')
-        return True
-    say('✗ 缺 ffmpeg（视频读写要用）')
-    cmd = ffmpeg_install_cmd()
-    if cmd is None:
-        hint = {'Windows': '请先安装 winget（Windows 10/11 的“应用安装程序”），或从 https://www.gyan.dev/ffmpeg/builds/ 下载并加入 PATH',
-                'Darwin': '请先安装 Homebrew（https://brew.sh），再重新运行本脚本',
-                'Linux': '请用系统的包管理器安装 ffmpeg'}.get(SYS, '请安装 ffmpeg 并加入 PATH')
-        say('  ' + hint)
-        return False
-    if CHECK_ONLY:
-        say('  安装命令：' + ' '.join(cmd))
-        return False
-    if not ask(f'  要现在安装 ffmpeg 吗？将执行：{" ".join(cmd)}'):
-        return False
-    rc = run(cmd)
-    if SYS == 'Windows' and rc == 0 and not ffmpeg_ok():
-        say('  ffmpeg 装好了，但当前窗口还看不到它：请关掉这个窗口，重新双击 maiig.bat')
-        return False
-    return ffmpeg_ok()
+def winget_links():
+    """winget 装好的命令放在这里；当前窗口的 PATH 还没刷新，手动补上，省得重开窗口。"""
+    if SYS == 'Windows':
+        d = os.path.join(os.environ.get('LOCALAPPDATA', ''), 'Microsoft', 'WinGet', 'Links')
+        if os.path.isdir(d) and d not in os.environ.get('PATH', ''):
+            os.environ['PATH'] = d + os.pathsep + os.environ.get('PATH', '')
 
 
 # ---------------------------------------------------------------- maiig 本体
@@ -113,21 +100,14 @@ def install_source():
     return [f'{REPO_URL}/archive/refs/heads/main.zip']
 
 
-def ensure_maiig():
-    if maiig_installed():
-        say(f'✓ maiig 已安装（{VENV}）')
-        return True
-    say('✗ maiig 还没装')
-    steps = [[sys.executable, '-m', 'venv', VENV], [venv_python(), '-m', 'pip', 'install', '-U', 'pip'],
-             [venv_python(), '-m', 'pip', 'install'] + install_source()]
-    if CHECK_ONLY:
-        for c in steps:
-            say('  安装命令：' + ' '.join(c))
-        return False
-    say(f'  会在 {VENV} 建一个独立的 Python 环境（不影响系统里的 Python），然后装 maiig 和依赖（numpy、scipy、opencv、textual，约 150 MB）。')
-    if not ask('  要现在安装吗？'):
-        return False
+def maiig_steps():
+    return [[sys.executable, '-m', 'venv', VENV], [venv_python(), '-m', 'pip', 'install', '-U', 'pip'],
+            [venv_python(), '-m', 'pip', 'install'] + install_source()]
+
+
+def install_maiig():
     os.makedirs(BASE, exist_ok=True)
+    steps = maiig_steps()
     if not os.path.exists(venv_python()) and run(steps[0]) != 0:
         say('  建环境失败。Linux 上可能缺 python3-venv：sudo apt-get install python3-venv')
         return False
@@ -172,43 +152,127 @@ def gpu_vendor():
     return None
 
 
-def ensure_gpu_extras():
+GPU_NAMES = {'nvidia': 'NVIDIA 显卡', 'apple': 'Mac M 系列芯片', 'amd': 'AMD 显卡', 'intel': 'Intel 显卡'}
+
+
+def gpu_pkg(vendor):
+    return {'nvidia': 'onnxruntime-gpu', 'apple': 'onnxruntime', 'amd': 'onnxruntime-directml' if SYS == 'Windows' else None,
+            'intel': 'onnxruntime-directml'}.get(vendor)
+
+
+def plan():
+    """先把所有项目检查一遍：返回 (已就绪说明, 要装的项目)。每项：dict(name, why, cmd 说明, required, do=安装函数)。"""
+    winget_links()
+    ready, todo = [], []
+    if ffmpeg_ok():
+        ready.append('ffmpeg')
+    else:
+        cmd = ffmpeg_install_cmd()
+        if cmd is None:
+            hint = {'Windows': '没有 winget：请从 https://www.gyan.dev/ffmpeg/builds/ 下载 ffmpeg 并加入 PATH',
+                    'Darwin': '没有 Homebrew：请先装 Homebrew（https://brew.sh）', 'Linux': '请用系统的包管理器安装 ffmpeg'}.get(SYS, '请安装 ffmpeg')
+            todo.append(dict(name='ffmpeg', why='读写视频要用', how=hint, required=True, do=None))
+        else:
+            def do_ff(cmd=cmd):
+                rc = run(cmd)
+                winget_links()
+                return rc == 0 and ffmpeg_ok()
+            todo.append(dict(name='ffmpeg', why='读写视频要用', how=' '.join(cmd), required=True, do=do_ff))
+    if maiig_installed():
+        ready.append(f'maiig（{VENV}）')
+        have_ort = subprocess.call([venv_python(), '-c', 'import onnxruntime'], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL) == 0
+    else:
+        todo.append(dict(name='maiig 本体和依赖', why=f'numpy、scipy、opencv、textual，约 150 MB，装在单独的环境 {VENV}（不影响系统 Python）',
+                         how='pip install ' + ' '.join(install_source()), required=True, do=install_maiig))
+        have_ort = False
     vendor = gpu_vendor()
-    if vendor is None:
-        return
-    pkg = {'nvidia': 'onnxruntime-gpu', 'apple': 'onnxruntime',
-           'amd': 'onnxruntime-directml' if SYS == 'Windows' else 'onnxruntime-rocm',
-           'intel': 'onnxruntime-directml'}[vendor]
-    have = subprocess.call([venv_python(), '-c', 'import onnxruntime'], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL) == 0
-    if have:
-        say('✓ GPU 路线推理组件（onnxruntime）已安装')
-        return
-    name = {'nvidia': 'NVIDIA 显卡', 'apple': 'Mac M 系列芯片', 'amd': 'AMD 显卡', 'intel': 'Intel 显卡'}[vendor]
-    say(f'· 检测到 {name}。GPU 路线（关键点模型）还需要推理组件 {pkg}（可选，不装也能用 CPU 路线）')
-    if CHECK_ONLY:
-        return
-    if pkg == 'onnxruntime-rocm':
-        say('  AMD（Linux）的 ROCm 版 onnxruntime 需要按 ROCm 版本单独安装，见 https://onnxruntime.ai ；先跳过')
-        return
-    if ask(f'  要装 {pkg} 吗？', default_yes=False):
-        run([venv_python(), '-m', 'pip', 'install', pkg])
+    pkg = gpu_pkg(vendor) if vendor else None
+    skipped = _cfg().get('skip_gpu_extras')
+    if pkg and not have_ort and not skipped:
+        todo.append(dict(name=f'GPU 推理组件 {pkg}', why=f'检测到 {GPU_NAMES[vendor]}；模型路线要用，不装也能用 CPU 路线',
+                         how=f'pip install {pkg}', required=False,
+                         do=lambda pkg=pkg: run([venv_python(), '-m', 'pip', 'install', pkg]) == 0))
+    elif have_ort:
+        ready.append('GPU 推理组件（onnxruntime）')
+    return ready, todo
+
+
+def _cfg():
+    import json
+    try:
+        return json.load(open(os.path.join(BASE, 'config.json'), encoding='utf-8'))
+    except Exception:
+        return {}
+
+
+def _set_cfg(**kw):
+    import json
+    c = _cfg(); c.update(kw)
+    os.makedirs(BASE, exist_ok=True)
+    json.dump(c, open(os.path.join(BASE, 'config.json'), 'w', encoding='utf-8'), ensure_ascii=False, indent=1)
+
+
+def ask_once(todo):
+    """一次问完：Y = 全部装，r = 只装必需的，n = 都不装。返回要装的项目。"""
+    req = [t for t in todo if t['required']]
+    if YES or REQUIRED_ONLY:
+        return todo if YES else req
+    has_opt = len(req) < len(todo)
+    choices = '[Y=全部装' + (' / r=只装必需的' if has_opt and req else '') + ' / n=都不装]'
+    try:
+        a = input(f'要现在安装吗？{choices} ').strip().lower()
+    except EOFError:
+        a = 'n'
+    if a in ('', 'y', 'yes', '是', '好', '全部'):
+        return todo
+    if a in ('r', '必需', '只装必需的'):
+        return req
+    return []
 
 
 def main():
     say('maiig 一键启动：舞萌DX录像防抖与回正')
     say(f'仓库：{REPO_URL}')
     say('')
-    ok = ensure_ffmpeg()
-    ok = ensure_maiig() and ok
-    if ok and not CHECK_ONLY:
-        ensure_gpu_extras()
+    say('检查中…')
+    ready, todo = plan()
+    for r in ready:
+        say(f'  ✓ {r}')
+    if todo:
+        say('')
+        say('需要安装下面这些（一次问完，装好后直接启动）：')
+        for k, t in enumerate(todo, 1):
+            say(f'  {k}. [{"必需" if t["required"] else "可选"}] {t["name"]}：{t["why"]}')
+            say(f'       {t["how"]}')
+        manual = [t for t in todo if t['required'] and t['do'] is None]
+        if CHECK_ONLY:
+            say('')
+            say('检查完毕。上面列出的需要安装。')
+            return 1
+        if manual:
+            say('')
+            say('有必需的组件要你手动装（见上面的说明），装好后重新运行本脚本。')
+            return 1
+        say('')
+        chosen = ask_once(todo)
+        if chosen and any(not t['required'] for t in todo) and not any(not t['required'] for t in chosen):
+            _set_cfg(skip_gpu_extras=True)          # 不装可选的 GPU 组件：以后不再问（maiig model check 里还能看到）
+        failed = []
+        for t in chosen:
+            say(f'→ 安装 {t["name"]}')
+            if not t['do']():
+                failed.append(t)
+        missing = [t for t in todo if t['required'] and (t not in chosen or t in failed)]
+        if missing:
+            say('')
+            say('这些必需的组件没装好，先不启动：' + '、'.join(t['name'] for t in missing))
+            if any(t['name'] == 'ffmpeg' for t in missing) and SYS == 'Windows':
+                say('  如果 ffmpeg 刚装好但还提示缺：关掉这个窗口，重新双击 maiig.bat')
+            return 1
+    elif CHECK_ONLY:
+        say('检查完毕，全部就绪。')
+        return 0
     say('')
-    if CHECK_ONLY:
-        say('检查完毕。' + ('全部就绪。' if ok else '上面打 ✗ 的需要安装。'))
-        return 0 if ok else 1
-    if not ok:
-        say('还有组件没装好，所以先不启动。装好后重新运行本脚本。')
-        return 1
     check_updates()
     say('启动 maiig …')
     return subprocess.call([venv_maiig()] + PASS)
