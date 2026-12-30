@@ -25,6 +25,7 @@ writes out_dir/stabilized.mp4, out_dir/compare.mp4 (original | stabilized),
 """
 import argparse, os, subprocess, sys
 import cv2
+import livepreview
 import numpy as np
 try:
     from maimai_rectify import META as _META
@@ -211,6 +212,9 @@ def main():
         def flush_one():
             i_, fut = q.popleft()
             b1, b2 = fut.result()
+            if livepreview.want():                  # 处理画面（默认关闭）：对比画面
+                livepreview.save(cv2.cvtColor(np.frombuffer(b2, np.uint8).reshape(ch, cw, 3), cv2.COLOR_RGB2BGR),
+                                 f'stabilize  frame {i_}')
             e1.stdin.write(b1); e2.stdin.write(b2)
             if i_ % 500 == 0:
                 print('frame', i_, flush=True)

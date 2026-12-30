@@ -36,7 +36,9 @@ where G_s is the screen homography and w is a parallax vector that changes only 
 
 ## Installation
 
-**Easiest: one-click launcher.** On the GitHub page click Code → Download ZIP, unzip, then:
+**Easiest on Windows:** download `maiig-setup.exe` from [Releases](https://github.com/uesrbai/maimai-ideal-guide/releases) and double-click it (signing: see the [code signing policy](#code-signing-policy) below).
+
+**Or use the one-click launcher scripts.** On the GitHub page click Code → Download ZIP, unzip, then:
 
 | System | Double-click / run |
 |---|---|
@@ -49,6 +51,13 @@ maiig goes into its own environment `~/.maiig/venv` and does not touch your syst
 When everything is in place it asks whether to open the **terminal interface** or the **web interface** (add `!`, e.g. `2!`, to remember the choice; `maiig ui --default ask` asks again every time); double-click it again any time. To check without installing, add `--check`.
 
 **Interface language**: Chinese / Japanese / English, following the system language by default. Change it with `maiig lang en` (`zh` / `ja`), the drop-down at the top right of the web interface, or Ctrl+L in the terminal interface; the installer and the .bat use it too.
+
+**Version**: the terminal interface title bar, the top left of the web interface and `maiig --version` show the current version (e.g. `v0.1.0 (296ba8c)`, the commit in brackets); when an update exists they say which version you can move to.
+
+**Choosing a video**: "Browse / Pick on this computer" opens your system's own file dialog; common formats work (.mov .mp4 .mkv .avi .webm .flv .ts .m2ts .wmv and more);
+you can also paste a web video link and it is downloaded first (direct file links download as is; YouTube / bilibili page links need the optional yt-dlp component, which the launcher offers; only process videos you may use).
+
+**Uninstall**: `maiig uninstall` (on Windows also `maiig-setup.exe --uninstall`). Removes `~/.maiig` (its own environment, models, settings) and the maiig entry in PATH; your outputs, ffmpeg and Python are **kept**.
 
 **Updates**: at start (at most every 12 hours) it checks GitHub for a new version and new models and asks before installing; `maiig update --auto auto` makes it automatic, `--auto off` disables the check.
 Update by hand any time with `maiig update`, or Ctrl+U in the interface. The program updates from GitHub's source archive (no git needed); models go to `~/.maiig/models/`.
@@ -278,6 +287,22 @@ Done and validated on offline data (training-set frames, pseudo-videos, simulati
 - Long videos are always streamed, never loaded whole into memory.
 - Delivered file names use only letters, digits, spaces and `._-`.
 - No black frames or "not locked" placeholders, no doubled screen, no black frame drawn over the picture.
+
+## Privacy
+
+maiig processes videos on your own computer and **does not send videos, frames or any personal information anywhere**. It only goes online in these cases, all under your control:
+- **Update checks**: at start-up (at most every 12 hours) it asks GitHub for the latest version and models (turn off with `maiig update --auto off`); a plain download request with none of your information.
+- **Downloads**: installing / updating the program and models from GitHub and PyPI, and downloading a web video when you paste its link.
+- **Contributions**: a data pack is published only when you click "Contribute" and submit it in a GitHub issue yourself; maiig never uploads automatically.
+- **The web interface** only opens on this computer by default; only when you start it with `--host 0.0.0.0` can people on your network with the token reach it.
+
+## Code signing policy
+
+Signing of the Windows installer `maiig-setup.exe`: Free code signing provided by [SignPath.io](https://about.signpath.io/), certificate by [SignPath Foundation](https://signpath.org/).
+
+- Only this repository's own code is signed: `maiig-setup.exe` is built from this repository's source by GitHub Actions on GitHub-hosted Windows runners ([.github/workflows/windows-setup.yml](.github/workflows/windows-setup.yml)), and every signing request is approved manually.
+- Roles: authors / reviewers / approvers — [@uesrbai](https://github.com/uesrbai) (repository owner). External contributions (pull requests) are reviewed by the owner before merging.
+- Privacy: see [Privacy](#privacy) above. This program will not transfer any information to other networked systems unless specifically requested by the user (update checks, downloads, submitting a contribution).
 
 ## License
 

@@ -12,7 +12,9 @@
   #wrap { position:relative; }
   video { display:block; }
   canvas { position:absolute; left:0; top:0; cursor:crosshair; }
-  #bar { padding:8px 12px; background:var(--panel); display:flex; gap:10px; align-items:center; }
+  #bar { padding:8px 12px; background:var(--panel); display:flex; gap:10px; align-items:center; flex-wrap:wrap; }
+  #tools { display:flex; gap:6px; }
+  #tools button.on { background:#fcc419; color:#2b1d00; border-color:#fab005; }
   #bar input[type=range] { flex:1; }
   button { background:#2d2944; color:var(--text); border:1px solid #433d63; border-radius:6px; padding:5px 10px; cursor:pointer; }
   button:hover { background:#3a3557; }
@@ -37,6 +39,7 @@
     <div id="mode">按住 I / O / D / R 再点鼠标左键</div>
   </div>
   <div id="bar">
+    <span id="tools"></span>
     <button id="play">播放 ␣</button>
     <span id="tc" class="muted">0.00 s · 帧 0</span>
     <input id="seek" type="range" min="0" max="1000" value="0">
@@ -56,30 +59,30 @@
 // 三种语言：跟网页界面同一个设置（localStorage maiig_lang），没有就跟浏览器
 const MLANG = (localStorage.getItem('maiig_lang') || (navigator.language || 'zh').slice(0, 2)).replace(/^(?!ja|en).*/, 'zh');
 const MT = {
-  zh: { title: '画面框定位器', ann: '标注（按住键 + 鼠标左键）', pt: '点', inner: '内框', inner_d: '：判定环上的点（≥5 点自动拟合椭圆）。每帧只有一个',
+  zh: { del_btn: '删除', title: '画面框定位器', ann: '标注（按住键 + 鼠标左键）', pt: '点', inner: '内框', inner_d: '：判定环上的点（≥5 点自动拟合椭圆）。每帧只有一个',
     outer: '外框', outer_d: '：按键圈——点在按键中心（不是外面的光圈），任意顺序，最多 8 个，≥5 个自动拟合。每帧只有一个', dots_d: '判定点（可选，最精确，任意顺序，最多 8 个）',
     region_d: '自定义分区：按住 R 连续点多边形顶点，松开 R 结束并起名', del: '删除 / 撤销', del_i: '删内框', del_o: '删外框', del_d: '删判定点', del_r: '删最后一个分区', undo: '撤销上一个点',
     play_h: '播放', space: '空格', play_pause: '播放 / 暂停', step: '上一帧 / 下一帧（<kbd>Shift</kbd> 跳 1 秒）', tip: '建议：挑 2～5 个画面清楚、手没挡住判定环的时刻，各标一次内框和外框；选歌 / 结算画面也可以标。标注自动保存。',
-    kfs: '已标关键帧', status: '状态', none: '还没有', play: '播放 ␣', save: '保存 ⌘S', frame: '帧', hold: '按住 I / O / D / R 再点鼠标左键', dots: '判定点', region: '分区', drawing: '（画区中）',
-    cur: '当前：{m}（点鼠标左键加点；按 Delete 删除）', need_key: '先按住 I（内框）/ O（外框）/ D（判定点）/ R（分区），再点鼠标左键', outer_max: '外框（按键）最多 8 个点', dots_max: '判定点最多 8 个',
-    name_q: '这个分区叫什么？（例如：副屏、手臂常挡、侧面板）', region_min: '分区至少要 3 个点，已取消', deleted: '已删除{m}', del_need: '删除要和 I / O / D / R 一起按',
-    changed: '有改动，稍后自动保存…', saved: '已保存 {n} 个关键帧 → {p}', save_fail: '保存失败：', npts: '{m}{n}点' },
-  ja: { title: 'フレーム位置合わせ', ann: '印を付ける（キーを押しながら左クリック）', pt: 'クリック', inner: '内枠', inner_d: '：判定リング上の点（5 点以上で楕円を自動フィット）。各フレーム 1 つ',
+    kfs: '已标关键帧', status: '状态', none: '还没有', play: '播放 ␣', save: '保存 ⌘S', frame: '帧', hold: '点下面的工具（内框 / 外框 / 判定点 / 分区），或按住 I / O / D / R，再点鼠标左键', dots: '判定点', region: '分区', drawing: '（画区中）',
+    cur: '当前：{m}（点鼠标左键加点；按 Delete 删除）', need_key: '先点下面的工具选一种（或按住 I / O / D / R），再点鼠标左键', outer_max: '外框（按键）最多 8 个点', dots_max: '判定点最多 8 个',
+    name_q: '这个分区叫什么？（例如：副屏、手臂常挡、侧面板）', region_min: '分区至少要 3 个点，已取消', deleted: '已删除{m}', del_need: '先选一种工具（或按住 I / O / D / R），再按删除',
+    changed: '有改动，稍后自动保存…', saved: '已保存 {n} 个关键帧 → {p}。回到任务页点「停止」再点「继续 / 重新开始」就会用你的标注（从找机台这一步重做）', save_fail: '保存失败：', npts: '{m}{n}点' },
+  ja: { del_btn: '削除', title: 'フレーム位置合わせ', ann: '印を付ける（キーを押しながら左クリック）', pt: 'クリック', inner: '内枠', inner_d: '：判定リング上の点（5 点以上で楕円を自動フィット）。各フレーム 1 つ',
     outer: '外枠', outer_d: '：ボタン環――ボタンの中心（外側の光るリングではない）、順不同、最大 8 個、5 個以上で自動フィット。各フレーム 1 つ', dots_d: '判定点（任意・最も正確、順不同、最大 8 個）',
     region_d: '任意の領域：R を押しながら多角形の頂点をクリック、R を離すと確定して名前を付けます', del: '削除 / 元に戻す', del_i: '内枠を削除', del_o: '外枠を削除', del_d: '判定点を削除', del_r: '最後の領域を削除', undo: '直前の点を取り消し',
     play_h: '再生', space: 'スペース', play_pause: '再生 / 一時停止', step: '前 / 次のフレーム（<kbd>Shift</kbd> で 1 秒）', tip: 'おすすめ：画面がはっきりして判定リングが手で隠れていない場面を 2～5 か所選び、それぞれ内枠と外枠を付けてください。選曲・リザルト画面でも構いません。自動保存されます。',
-    kfs: '印を付けたフレーム', status: '状態', none: 'まだありません', play: '再生 ␣', save: '保存 ⌘S', frame: 'フレーム', hold: 'I / O / D / R を押しながら左クリック', dots: '判定点', region: '領域', drawing: '（描画中）',
-    cur: '現在：{m}（左クリックで追加、Delete で削除）', need_key: 'I（内枠）/ O（外枠）/ D（判定点）/ R（領域）を押しながら左クリックしてください', outer_max: '外枠（ボタン）は最大 8 点です', dots_max: '判定点は最大 8 個です',
-    name_q: 'この領域の名前は？（例：サブモニター、腕でよく隠れる所、側面パネル）', region_min: '領域には 3 点以上必要です。取り消しました', deleted: '{m}を削除しました', del_need: '削除は I / O / D / R と一緒に押してください',
-    changed: '変更あり、まもなく自動保存…', saved: '{n} フレームを保存しました → {p}', save_fail: '保存に失敗：', npts: '{m}{n}点' },
-  en: { title: 'Frame marker', ann: 'Marking (hold a key + left click)', pt: 'click', inner: 'Inner frame', inner_d: ': points on the judgement ring (an ellipse is fitted from 5+). One per frame',
+    kfs: '印を付けたフレーム', status: '状態', none: 'まだありません', play: '再生 ␣', save: '保存 ⌘S', frame: 'フレーム', hold: '下のツール（内枠 / 外枠 / 判定点 / 領域）を選ぶか、I / O / D / R を押しながら左クリック', dots: '判定点', region: '領域', drawing: '（描画中）',
+    cur: '現在：{m}（左クリックで追加、Delete で削除）', need_key: '下のツールを選ぶか、I / O / D / R を押しながら左クリックしてください', outer_max: '外枠（ボタン）は最大 8 点です', dots_max: '判定点は最大 8 個です',
+    name_q: 'この領域の名前は？（例：サブモニター、腕でよく隠れる所、側面パネル）', region_min: '領域には 3 点以上必要です。取り消しました', deleted: '{m}を削除しました', del_need: 'ツールを選ぶ（または I / O / D / R を押す）と削除できます',
+    changed: '変更あり、まもなく自動保存…', saved: '{n} フレームを保存しました → {p}。タスク画面で「停止」→「続きから / やり直し」を押すと、この印を使って筐体検出からやり直します', save_fail: '保存に失敗：', npts: '{m}{n}点' },
+  en: { del_btn: 'Delete', title: 'Frame marker', ann: 'Marking (hold a key + left click)', pt: 'click', inner: 'Inner frame', inner_d: ': points on the judgement ring (an ellipse is fitted from 5+). One per frame',
     outer: 'Outer frame', outer_d: ': the button ring — click button centres (not the outer light ring), any order, up to 8, fitted from 5+. One per frame', dots_d: 'Judgement dots (optional, most precise, any order, up to 8)',
     region_d: 'Custom region: hold R and click the polygon corners, release R to finish and name it', del: 'Delete / undo', del_i: 'delete inner frame', del_o: 'delete outer frame', del_d: 'delete dots', del_r: 'delete the last region', undo: 'undo the last point',
     play_h: 'Playback', space: 'Space', play_pause: 'play / pause', step: 'previous / next frame (<kbd>Shift</kbd>: 1 second)', tip: 'Tip: pick 2–5 clear moments where hands do not cover the ring and mark the inner and outer frame at each; song-select and result screens are fine too. Marks save automatically.',
-    kfs: 'Marked frames', status: 'Status', none: 'none yet', play: 'Play ␣', save: 'Save ⌘S', frame: 'frame', hold: 'Hold I / O / D / R and left-click', dots: 'dots', region: 'region', drawing: '(drawing)',
-    cur: 'Now: {m} (left-click to add; Delete removes)', need_key: 'Hold I (inner) / O (outer) / D (dots) / R (region) first, then left-click', outer_max: 'The outer frame (buttons) takes at most 8 points', dots_max: 'At most 8 dots',
-    name_q: 'Name this region (e.g. sub-monitor, often covered by arm, side panel)', region_min: 'A region needs at least 3 points; cancelled', deleted: 'Deleted {m}', del_need: 'Press Delete together with I / O / D / R',
-    changed: 'Changed; saving shortly…', saved: 'Saved {n} frames → {p}', save_fail: 'Save failed: ', npts: '{m} {n} pts' },
+    kfs: 'Marked frames', status: 'Status', none: 'none yet', play: 'Play ␣', save: 'Save ⌘S', frame: 'frame', hold: 'Pick a tool below (inner / outer / dots / region) or hold I / O / D / R, then left-click', dots: 'dots', region: 'region', drawing: '(drawing)',
+    cur: 'Now: {m} (left-click to add; Delete removes)', need_key: 'Pick a tool below (or hold I / O / D / R) first, then left-click', outer_max: 'The outer frame (buttons) takes at most 8 points', dots_max: 'At most 8 dots',
+    name_q: 'Name this region (e.g. sub-monitor, often covered by arm, side panel)', region_min: 'A region needs at least 3 points; cancelled', deleted: 'Deleted {m}', del_need: 'Pick a tool (or hold I / O / D / R), then Delete',
+    changed: 'Changed; saving shortly…', saved: 'Saved {n} frames → {p}. On the job page press Stop, then Resume / run again to use your marks (redone from cabinet detection)', save_fail: 'Save failed: ', npts: '{m} {n} pts' },
 };
 function L(k, o) { let s = (MT[MLANG] || MT.zh)[k] || MT.zh[k] || k; if (o) for (const [a, b] of Object.entries(o)) s = s.split('{' + a + '}').join(b); return s; }
 document.documentElement.lang = MLANG; document.title = 'maiig ' + L('title');
@@ -88,6 +91,7 @@ document.getElementById('m-kfs-h').textContent = L('kfs'); document.getElementBy
 document.getElementById('kfs').textContent = L('none');
 document.getElementById('play').textContent = L('play'); document.getElementById('save').textContent = L('save');
 document.getElementById('mode').textContent = L('hold');
+setTimeout(() => { try { drawTools(); } catch (e) {} }, 0);
 document.getElementById('m-help').innerHTML = `<h2>${L('ann')}</h2><table>
   <tr><td><kbd>I</kbd>+${L('pt')}</td><td><span class="sw" style="background:var(--inner)"></span><b>${L('inner')}</b>${L('inner_d')}</td></tr>
   <tr><td><kbd>O</kbd>+${L('pt')}</td><td><span class="sw" style="background:var(--outer)"></span><b>${L('outer')}</b>${L('outer_d')}</td></tr>
@@ -177,14 +181,50 @@ async function refit(f, key) {
   o.ellipse = r.ellipse;
 }
 
+// 不按住键也能标：点工具栏选一种（再点一次取消）。按键用物理键位（e.code），中文 / 日文输入法开着也认。
+let sticky = null;
+const TOOL_KEYS = ['i', 'o', 'd', 'r'];
+function drawTools() {
+  const names = {i: L('inner'), o: L('outer'), d: L('dots'), r: L('region')};
+  document.getElementById('tools').innerHTML = TOOL_KEYS.map(k => `<button data-tool="${k}" class="${sticky === k ? 'on' : ''}" title="${k.toUpperCase()}">${names[k]}</button>`).join('')
+    + `<button data-tool="del" title="Delete">${L('del_btn')}</button>`;
+}
+document.getElementById('tools').addEventListener('click', (e) => {
+  const b = e.target.closest('[data-tool]'); if (!b) return;
+  const t = b.dataset.tool;
+  if (t === 'del') { deleteCurrent(sticky || TOOL_KEYS.find(k => held.has(k))); return; }
+  if (sticky === 'r' && t !== 'r') closeRegion();
+  if (sticky === t) { if (t === 'r') closeRegion(); sticky = null; } else sticky = t;
+  drawTools(); modeText();
+});
+function activeKind() { return TOOL_KEYS.find(k => held.has(k)) || sticky; }
+function keyOf(e) {
+  const c = e.code || '';
+  if (/^Key[A-Z]$/.test(c)) return c.slice(3).toLowerCase();
+  return ({Space: ' ', Delete: 'delete', Backspace: 'backspace', ArrowLeft: 'arrowleft', ArrowRight: 'arrowright',
+           Enter: 'enter', Escape: 'escape'})[c] || (e.key || '').toLowerCase();
+}
+function deleteCurrent(kind) {
+  const f = frameNow(), k = kfs[f];
+  if (!kind) { st.textContent = L('del_need'); return; }
+  if (!k && !(kind === 'r' && openRegion)) return;
+  if (kind === 'i') { delete k.inner; st.textContent = L('deleted', {m: L('inner')}); }
+  else if (kind === 'o') { delete k.outer; st.textContent = L('deleted', {m: L('outer')}); }
+  else if (kind === 'd') { k.dots = []; st.textContent = L('deleted', {m: L('dots')}); }
+  else { if (openRegion) openRegion = null; else if (k) k.regions.pop(); st.textContent = L('deleted', {m: L('region')}); }
+  if (kfs[f]) cleanup(f);
+  changed(); draw();
+}
+
 function modeText() {
-  const m = held.has('i') ? L('inner') : held.has('o') ? L('outer') : held.has('d') ? L('dots') : held.has('r') ? L('region') : null;
+  const kd = activeKind();
+  const m = kd === 'i' ? L('inner') : kd === 'o' ? L('outer') : kd === 'd' ? L('dots') : kd === 'r' ? L('region') : null;
   document.getElementById('mode').textContent = m ? L('cur', {m}) : L('hold');
 }
 
 c.addEventListener('mousedown', async (e) => {
   if (e.button !== 0) return;
-  const kind = ['i', 'o', 'd', 'r'].find(k => held.has(k));
+  const kind = activeKind();
   if (!kind) { st.textContent = L('need_key'); return; }
   if (!v.paused) v.pause();
   const f = frameNow(), p = toVid(e), k = kf(f, true);
@@ -218,19 +258,15 @@ function closeRegion() {
 }
 
 window.addEventListener('keydown', async (e) => {
-  const key = e.key.toLowerCase();
+  if (e.target && (e.target.tagName === 'INPUT' && e.target.type !== 'range')) return;
+  const key = keyOf(e);
   if ((e.metaKey || e.ctrlKey) && key === 's') { e.preventDefault(); save(); return; }
-  if (['i', 'o', 'd', 'r'].includes(key)) { held.add(key); modeText(); return; }
+  if (TOOL_KEYS.includes(key) && !e.ctrlKey && !e.metaKey) { e.preventDefault(); if (!e.repeat) { held.add(key); modeText(); } return; }
+  if (key === 'enter' && sticky === 'r') { closeRegion(); return; }
+  if (key === 'escape') { sticky = null; drawTools(); modeText(); return; }
   if (key === 'delete' || key === 'backspace') {
     e.preventDefault();
-    const f = frameNow(), k = kfs[f];
-    if (!k) return;
-    if (held.has('i')) { delete k.inner; st.textContent = L('deleted', {m: L('inner')}); }
-    else if (held.has('o')) { delete k.outer; st.textContent = L('deleted', {m: L('outer')}); }
-    else if (held.has('d')) { k.dots = []; st.textContent = L('deleted', {m: L('dots')}); }
-    else if (held.has('r')) { if (openRegion) openRegion = null; else k.regions.pop(); st.textContent = L('deleted', {m: L('region')}); }
-    else { st.textContent = L('del_need'); return; }
-    cleanup(f); changed(); draw(); return;
+    deleteCurrent(activeKind()); return;
   }
   if (key === 'z' && !e.metaKey && !e.ctrlKey) { undo(); return; }
   if (key === ' ') { e.preventDefault(); v.paused ? v.play() : v.pause(); return; }
@@ -241,7 +277,7 @@ window.addEventListener('keydown', async (e) => {
   }
 });
 window.addEventListener('keyup', (e) => {
-  const key = e.key.toLowerCase();
+  const key = keyOf(e);
   if (['i', 'o', 'd', 'r'].includes(key)) { held.delete(key); modeText(); if (key === 'r') closeRegion(); }
 });
 window.addEventListener('blur', () => { held.clear(); modeText(); });

@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "maimai-ideal-guide"
-version = "0.1.0"
+dynamic = ["version"]
 description = "舞萌DX录像防抖 + 正视角还原：CPU 走传统算法，GPU 走关键点模型 / maimai DX gameplay video stabilization and front-view rectification (CPU: classical CV, GPU: keypoint model)"
 readme = "README.md"
 requires-python = ">=3.10"
@@ -32,3 +32,6 @@ packages = ["maimai_rectify"]
 
 [tool.setuptools.package-data]
 maimai_rectify = ["assets/*", "layouts/*", "web/*", "*.txt", "*.md", "*.html"]
+
+[tool.setuptools.dynamic]
+version = {attr = "maimai_rectify.__version__"}

@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- SignPath 签名配置：GitHub 工作流上传的 artifact 是一个 zip，里面是 maiig-setup.exe；只签这个 exe（Authenticode）。
+     在 SignPath 项目里新建 artifact configuration 时把本文件内容贴进去（slug 用 initial）。 -->
+<artifact-configuration xmlns="http://signpath.io/artifact-configuration/v1">
+  <zip-file>
+    <pe-file path="maiig-setup.exe" product-name="maimai-ideal-guide">
+      <authenticode-sign/>
+    </pe-file>
+  </zip-file>
+</artifact-configuration>

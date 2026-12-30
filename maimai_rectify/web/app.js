@@ -33,6 +33,7 @@ function applyStatic() {
   document.title = T('app');
   $('.title').textContent = T('app');
   document.querySelectorAll('[data-t]').forEach((el) => { el.textContent = T(el.dataset.t); });
+  const ub = $('#btn-update'); if (ub && ub.dataset.newv) ub.textContent = T('update_to', { v: 'v' + ub.dataset.newv });
   const sel = $('#lang');
   sel.setAttribute('aria-label', T('lang'));
   sel.value = LANG;
@@ -64,7 +65,7 @@ function viewNew() {
         <section><h2>${esc(T('video'))}</h2>
           <div class="field" style="margin-top:8px"><input type="text" id="video" placeholder="${esc(T('video_ph'))}" value="${esc(form.video)}" aria-label="${esc(T('video'))}">
           <button class="btn" id="browse">${esc(T('pick_here'))}</button></div>
-          <div class="drop" id="drop" style="margin-top:10px">${esc(T('drop'))} <label style="color:var(--blue);cursor:pointer;text-decoration:underline">${esc(T('drop_pick'))}<input type="file" id="file" accept="video/*,.mov,.qt" hidden></label><div class="sub" id="upmsg"></div></div>
+          <div class="drop" id="drop" style="margin-top:10px">${esc(T('drop'))} <label style="color:var(--blue);cursor:pointer;text-decoration:underline">${esc(T('drop_pick'))}<input type="file" id="file" accept="video/*,.mov,.qt,.mkv,.flv,.ts,.m2ts,.mts,.wmv,.rmvb" hidden></label><div class="sub" id="upmsg"></div></div>
         </section>
         <section><h2>${esc(T('outputs'))}</h2><div class="sub">${esc(T('outputs_sub'))}</div>
           <div class="cards" id="modes" style="margin-top:8px"></div>
@@ -133,7 +134,16 @@ async function start() {
 // ---------------------------------------------------------------- 选文件（服务器这台电脑上）
 const sep = (d) => (d.includes('\\') && !d.includes('/') ? '\\' : '/');
 const join = (d, n) => d + (d.endsWith('/') || d.endsWith('\\') ? '' : sep(d)) + n;
+// 先请服务端调起系统的选文件窗口（本机打开时）；不行再用页面里的列表
 async function openPicker(cb, dir, kind) {
+  try {
+    const d = await api('api/pick', { kind: kind || 'video', title: T('pick_title'), dir: dir || (form.video ? form.video.replace(/[\\/][^\\/]*$/, '') : '') });
+    if (d.path) cb(d.path);
+    return;
+  } catch (e) { /* 远程访问或没有图形界面：用下面的列表 */ }
+  return openListPicker(cb, dir, kind);
+}
+async function openListPicker(cb, dir, kind) {
   const dlg = $('#picker');
   try {
     const d = await api('api/browse?dir=' + encodeURIComponent(dir || (form.video ? form.video.replace(/[\\/][^\\/]*$/, '') : (INFO && INFO.home) || '')) + (kind ? '&kind=' + kind : ''));
@@ -145,7 +155,7 @@ async function openPicker(cb, dir, kind) {
     d.dirs.forEach((n) => items.push(`<button data-dir="${esc(join(d.dir, n))}">📁 ${esc(n)}</button>`));
     d.files.forEach((f) => items.push(`<button data-file="${esc(join(d.dir, f.name))}">🎞 ${esc(f.name)} <span class="sub">${fmtSize(f.size)}</span></button>`));
     $('#picker-list').innerHTML = items.join('') || `<div class="empty">${esc(T('no_video_here'))}</div>`;
-    $('#picker-list').onclick = (e) => { const b = e.target.closest('button'); if (!b) return; if (b.dataset.dir) openPicker(cb, b.dataset.dir, kind); else { dlg.close(); cb(b.dataset.file); } };
+    $('#picker-list').onclick = (e) => { const b = e.target.closest('button'); if (!b) return; if (b.dataset.dir) openListPicker(cb, b.dataset.dir, kind); else { dlg.close(); cb(b.dataset.file); } };
     dlg.querySelector('[data-close]').onclick = () => dlg.close();
     if (!dlg.open) dlg.showModal();
   } catch (e) { toast(e.message); }
@@ -153,7 +163,7 @@ async function openPicker(cb, dir, kind) {
 
 // ---------------------------------------------------------------- 我的视频
 async function viewJobs() {
-  main.innerHTML = `<div class="wrap"><div class="head"><h1>${esc(T('my_videos'))}</h1><a class="btn btn-p" href="#/new">${esc(T('new_job'))}</a></div><div class="panel list" id="jl"><div class="empty">${esc(T('loading'))}</div></div></div>`;
+  main.innerHTML = `<div class="wrap"><div class="head"><h1>${esc(T('my_videos'))}</h1><div style="display:flex;gap:8px"><button class="btn" id="jl-refresh">⟳ ${esc(T('refresh'))}</button><a class="btn btn-p" href="#/new">${esc(T('new_job'))}</a></div></div><div class="panel list" id="jl"><div class="empty">${esc(T('loading'))}</div></div></div>`;
   const draw = async () => {
     let js; try { js = await api('api/jobs'); } catch (e) { return toast(e.message); }
     if (!$('#jl')) return;
@@ -164,23 +174,34 @@ async function viewJobs() {
       : `<div class="empty"><div class="ic"><svg width="34" height="34" viewBox="0 0 24 24" fill="none" stroke="#868e96" stroke-width="1.5"><rect x="3" y="5" width="18" height="14" rx="2"></rect><path d="M10 9.5l4.5 2.5-4.5 2.5z"></path></svg></div><b>${esc(T('no_jobs'))}</b><div>${esc(T('no_jobs_sub'))}</div></div>`;
   };
   await draw();
-  pollTimer = setInterval(draw, 3000);
+  $('#jl-refresh').onclick = () => draw();
+  pollTimer = setInterval(draw, 2000);
 }
 
 // ---------------------------------------------------------------- 一个任务
 async function viewJob(id) {
   main.innerHTML = `<div class="wrap"><div class="empty">${esc(T('loading'))}</div></div>`;
-  let showLog = false, cur = null, built = false;
+  let showLog = false, cur = null, built = false, last = null;
   const enc = encodeURIComponent(id);
   const draw = async () => {
-    let j; try { j = await api('api/jobs/' + enc + '?log=300'); } catch (e) { main.innerHTML = `<div class="wrap"><div class="panel empty">${esc(e.message)}</div></div>`; return; }
+    let j;
+    try { j = await api('api/jobs/' + enc + '?log=300'); last = j; }
+    catch (e) {                                   // 连不上：页面上的内容留着，提示一下，继续每秒重试
+      if (!built) { main.innerHTML = `<div class="wrap"><div class="panel empty">${esc(e.message)}</div></div>`; return; }
+      $('#j-total').textContent = T('conn_lost'); if (!pollTimer) pollTimer = setInterval(draw, 1000); return;
+    }
     const [t, c] = STATE()[j.state] || [j.state, 'b-wait'];
-    const pct = j.steps_all ? Math.round(100 * j.steps_done / j.steps_all) : 0;
+    // 进度 = 已完成的步数 + 正在跑那一步的百分比（每秒更新，进度条平滑过渡）
+    const runStep = (j.steps || []).find((s) => s.state === 'run');
+    const runFrac = runStep ? Math.min(0.99, (parseInt(String(runStep.info).match(/^(\d+)%/)?.[1] || '0', 10)) / 100) : 0;
+    const pctF = j.steps_all ? 100 * (j.steps_done + (j.state === 'running' ? runFrac : 0)) / j.steps_all : 0;
+    const pct = Math.round(pctF);
     const active = j.state === 'running' || j.state === 'queued';
     if (!built) {
       main.innerHTML = `<div class="wrap">
         <div class="head"><h1 style="word-break:break-all">${esc(j.video || j.id)}</h1>
           <div style="display:flex;flex-wrap:wrap;gap:8px">
+            <button class="btn" id="b-refresh" title="${esc(T('refresh_tip'))}">⟳ ${esc(T('refresh'))}</button>
             <a class="btn" href="mark/${enc}/" target="_blank" rel="noopener">${esc(T('marker_btn'))}</a>
             <button class="btn" id="b-open">${esc(T('open_dir'))}</button>
             <button class="btn btn-danger" id="b-stop">${esc(T('stop'))}</button>
@@ -193,6 +214,9 @@ async function viewJob(id) {
         <div class="row">
           <div class="grow panel"><div class="panel-h"><h2>${esc(T('steps'))}</h2><span class="sub">${esc(T('steps_sub'))}</span></div><ol class="steps" id="j-steps"></ol></div>
           <div class="side-col" style="display:flex;flex-direction:column;gap:16px">
+            <div class="panel"><div class="panel-h"><h2>${esc(T('live'))}</h2>
+              <label style="display:flex;align-items:center;gap:6px;cursor:pointer"><input type="checkbox" id="j-live" style="width:16px;height:16px;accent-color:#f59f00">${esc(T('live_on'))}</label></div>
+              <div class="panel-b" id="j-live-b"><div class="sub">${esc(T('live_sub'))}</div></div></div>
             <div class="panel" id="j-res"></div>
             <div class="panel"><div class="panel-h"><h2>${esc(T('help_improve'))}</h2></div><div class="panel-b" style="display:flex;flex-direction:column;gap:8px">
               <button class="btn" id="b-pack">${esc(T('pack'))}</button>
@@ -201,6 +225,13 @@ async function viewJob(id) {
         </div>
         <div class="panel"><div class="panel-h"><h2>${esc(T('log'))}</h2><button class="btn" id="b-log">${esc(T('expand'))}</button></div><pre class="log" id="j-log" hidden></pre></div>
       </div>`;
+      $('#b-refresh').onclick = async () => {        // 立刻重新拉一次，并把轮询接上
+        const b = $('#b-refresh'); b.disabled = true;
+        const lb = $('#j-live-b'); if (lb) lb.dataset.t = '';
+        const rb = $('#j-res'); if (rb) rb.dataset.cur = '';
+        await draw(); if (!pollTimer && last && (last.state === 'running' || last.state === 'queued')) pollTimer = setInterval(draw, 1000);
+        setTimeout(() => { b.disabled = false; }, 400);
+      };
       $('#b-stop').onclick = async () => { if (!confirm(T('confirm_stop'))) return; try { await api(`api/jobs/${enc}/stop`, {}); draw(); } catch (e) { toast(e.message); } };
       $('#b-restart').onclick = async () => { try { await api(`api/jobs/${enc}/restart`, {}); toast(T('queued_msg')); draw(); } catch (e) { toast(e.message); } };
       $('#b-open').onclick = async () => { try { await api(`api/jobs/${enc}/open`, {}); } catch (e) { toast(e.message); } };
@@ -214,11 +245,20 @@ async function viewJob(id) {
         } catch (e) { $('#j-pk').textContent = e.message; }
       };
       $('#b-pack').onclick = pk('pack', 'pack_name'); $('#b-contrib').onclick = pk('contribute', 'contrib_name');
+      $('#j-live').onchange = async (e) => { try { await api(`api/jobs/${enc}/live`, { on: e.target.checked }); } catch (er) { toast(er.message); } draw(); };
       built = true;
     }
     $('#j-head').innerHTML = `<span class="badge ${c}">${esc(t)}</span> ` + esc(T('progress_head', { a: j.steps_done, b: j.steps_all, p: pct }));
     $('#j-total').textContent = j.total || '';
-    $('#j-bar').style.width = pct + '%'; $('#j-bar').parentElement.setAttribute('aria-valuenow', pct);
+    $('#j-live').checked = !!j.live;
+    const lb = $('#j-live-b');
+    if (j.live && j.live_t && active) {
+      const src = `api/jobs/${enc}/file?p=${encodeURIComponent('work/preview.jpg')}&t=${j.live_t}`;
+      if (lb.dataset.t !== String(j.live_t)) { lb.dataset.t = String(j.live_t); lb.innerHTML = `<img alt="${esc(T('live'))}" src="${src}" style="width:100%;border-radius:4px;border:1px solid var(--line)"><div class="sub" style="margin-top:6px">${esc(T('live_legend'))}</div>`; }
+    } else if (j.live && active) { if (lb.dataset.t !== 'wait') { lb.dataset.t = 'wait'; lb.innerHTML = `<div class="sub">${esc(T('live_wait'))}</div>`; } }
+    else if (lb.dataset.t !== 'off') { lb.dataset.t = 'off'; lb.innerHTML = `<div class="sub">${esc(T(active ? 'live_sub' : 'live_idle'))}</div>`; }
+    $('#j-bar').style.width = pctF.toFixed(2) + '%'; $('#j-bar').parentElement.setAttribute('aria-valuenow', pct);
+    $('#j-bar').parentElement.classList.toggle('live', j.state === 'running');
     $('#b-stop').disabled = !active; $('#b-restart').disabled = active;
     const ICON = { done: '✓', skip: '✓', run: '▶', fail: '✗', fallback: '!', wait: '' };
     $('#j-steps').innerHTML = j.steps.map((s) => `<li class="${s.state === 'run' ? 'run' : s.state === 'wait' ? 'wait' : ''}" title="${esc(s.desc)}"><span class="st ${esc(s.state)}">${ICON[s.state] ?? ''}</span><div class="t"><div>${esc(s.title)}</div><div class="sub">${esc(s.desc)}</div></div><span class="i">${esc(s.state === 'skip' ? T('skip_info') : s.info)}</span></li>`).join('');
@@ -241,7 +281,7 @@ async function viewJob(id) {
     const lg = $('#j-log'); const atBottom = lg.scrollTop + lg.clientHeight >= lg.scrollHeight - 8;
     lg.textContent = (j.log || []).join('\n'); if (atBottom) lg.scrollTop = lg.scrollHeight;
     if (!active) { clearInterval(pollTimer); pollTimer = null; }
-    else if (!pollTimer) pollTimer = setInterval(draw, 1500);
+    else if (!pollTimer) pollTimer = setInterval(draw, 1000);
   };
   await draw();
 }
@@ -474,7 +514,7 @@ async function viewLayout() {
       let j; try { j = await api('api/jobs/' + enc()); } catch (e) { return; }
       const c = j.comp || {};
       if (!$('#l-msg')) return;
-      if (c.state === 'running') { $('#l-msg').textContent = T('lay_composing') + (c.msg ? ' ' + c.msg : ''); setTimeout(poll, 1500); }
+      if (c.state === 'running') { $('#l-msg').textContent = T('lay_composing') + (c.msg ? ' ' + c.msg : ''); setTimeout(poll, 1000); }
       else if (c.state === 'done') { $('#l-msg').innerHTML = esc(T('lay_done')) + `<a href="#/job/${enc()}">${esc(T('lay_play'))}</a>`; $('#l-compose').disabled = false; }
       else if (c.state === 'failed') { $('#l-msg').textContent = T('lay_failed') + c.msg; $('#l-compose').disabled = false; }
     };
@@ -487,7 +527,7 @@ async function viewEnv() {
   INFO = await api('api/info').catch(() => INFO);
   if (!INFO) return;
   $('#env').innerHTML = `<div class="panel-b">
-    <div class="kv"><span>${esc(T('version'))}</span><span>maiig ${esc(INFO.version)}</span></div>
+    <div class="kv"><span>${esc(T('version'))}</span><span>maiig ${esc(INFO.version_str || INFO.version)}${INFO.new_version ? ' → v' + esc(INFO.new_version) : ''}</span></div>
     <div class="kv"><span>${esc(T('cpu'))}</span><span>${esc(T('cores', { n: INFO.cores }))}</span></div>
     ${INFO.gpu.map((g) => `<div class="kv"><span>${esc(g.name)}</span><span style="color:${g.ok ? 'var(--ok)' : '#868e96'};white-space:normal;text-align:right">${esc(g.info)}</span></div>`).join('')}
     <div class="kv"><span>${esc(T('out_base'))}</span><span style="word-break:break-all;white-space:normal">${esc(INFO.out_base)}</span></div>
@@ -510,7 +550,8 @@ function viewHelp() {
     INFO = await api('api/info');
     if (!localStorage.getItem('maiig_lang') && INFO.lang) LANG = INFO.lang;      // 第一次：跟服务器（系统 / 设置）的语言
     else if (INFO.lang !== LANG) api('api/lang', { lang: LANG }).catch(() => {});
-    if (INFO.update && INFO.update.length) { const b = $('#btn-update'); b.hidden = false; b.title = INFO.update.join('；'); b.onclick = () => { location.hash = '#/env'; }; }
+    $('#chip-ver').textContent = INFO.version_str || ('v' + INFO.version);
+    if (INFO.update && INFO.update.length) { const b = $('#btn-update'); b.hidden = false; b.title = INFO.update.join('；'); b.dataset.newv = INFO.new_version || ''; b.onclick = () => { location.hash = '#/env'; }; }
     if (INFO.repo) $('#repo').href = INFO.repo;
     const ok = (INFO.gpu || []).some((g) => /kpnet|关键点模型|keypoint/i.test(g.name) && g.ok);
     $('#chip-route').dataset.t = ok ? 'route_model' : 'route_cpu';

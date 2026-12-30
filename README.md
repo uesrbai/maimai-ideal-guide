@@ -36,7 +36,9 @@
 
 ## 安装
 
-**最简单：一键启动。** 在 GitHub 页面点 Code → Download ZIP，解压，然后：
+**Windows 最简单：** 到 [Releases](https://github.com/uesrbai/maimai-ideal-guide/releases) 下载 `maiig-setup.exe`，双击运行（签名见下面的[代码签名政策](#code-signing-policy)）。
+
+**或者用一键启动脚本。** 在 GitHub 页面点 Code → Download ZIP，解压，然后：
 
 | 系统 | 双击 / 运行 |
 |---|---|
@@ -49,6 +51,13 @@ maiig 装在单独的环境 `~/.maiig/venv` 里，不影响系统的 Python。�
 都装好后问你打开**终端界面**还是**网页界面**（输入 `2!` 这样后面加感叹号就记住选择，`maiig ui --default ask` 改回每次都问）；以后每次也是双击它。只想检查不安装：加 `--check`。
 
 **界面语言**：中文 / 日本語 / English，默认跟系统语言。改用 `maiig lang ja`（`zh` / `en`），网页界面右上角下拉框、终端界面 Ctrl+L 也能切换；安装脚本和 bat 也按这个语言显示。
+
+**版本**：终端界面标题栏、网页界面左上角和 `maiig --version` 都显示当前版本（如 `v0.1.0 (296ba8c)`，括号里是提交号）；有更新时会写出能升到哪一版。
+
+**选视频**：点“浏览 / 在这台电脑上选”会打开系统自己的选文件窗口；常见格式都能用（.mov .mp4 .mkv .avi .webm .flv .ts .m2ts .wmv 等）；
+也可以直接贴网络视频链接，先下载再处理（视频文件直链直接下；B 站 / YouTube 等网页链接要可选组件 yt-dlp，一键启动会问要不要装；只处理你有权使用的视频）。
+
+**卸载**：`maiig uninstall`（Windows 也可以 `maiig-setup.exe --uninstall`）。删掉 `~/.maiig`（独立环境、模型、设置）和 PATH 里的 maiig 入口；**不删**你出好的成品、ffmpeg 和 Python。
 
 **更新**：启动时（最多每 12 小时一次）检查 GitHub 上有没有新版本和新模型，有就先问你；`maiig update --auto auto` 改成自动更新，`--auto off` 不检查。
 随时手动更新：`maiig update`；界面里按 Ctrl+U。程序从 GitHub 的源码包更新（不需要装 git），模型装到 `~/.maiig/models/`。
@@ -277,6 +286,22 @@ docs/             HANDOFF.md（当前状态和验收数字，权威）、开发�
 - 长视频一律流式处理，不整段读进内存。
 - 交付文件名只用字母、数字、空格和 `._-`。
 - 不能出现黑屏或“未锁定”占位，不能有屏幕重影，不加压画面的黑框。
+
+## 隐私
+
+maiig 在你自己的电脑上处理视频，**不会把视频、画面或任何个人信息发到网上**。只有这几种情况会联网，都是你能控制的：
+- **检查更新**：启动时（最多每 12 小时一次）向 GitHub 查询最新版本和模型（`maiig update --auto off` 可关闭）；只发普通的下载请求，不带你的任何信息。
+- **下载**：安装 / 更新程序和模型时从 GitHub、PyPI 下载；你贴网络视频链接时下载那个视频。
+- **贡献数据**：只有你自己点“贡献数据”并在 GitHub 上提交 Issue 时才会公开那个数据包；maiig 不会自动上传。
+- **网页界面**默认只能本机打开；只有你用 `--host 0.0.0.0` 启动时，局域网里带口令的人才能访问。
+
+## Code signing policy
+
+Windows 安装程序 `maiig-setup.exe` 的签名：Free code signing provided by [SignPath.io](https://about.signpath.io/), certificate by [SignPath Foundation](https://signpath.org/).
+
+- 只签本仓库自己的代码：`maiig-setup.exe` 由 GitHub Actions 在 GitHub 托管的 Windows 机器上从本仓库源码构建（[.github/workflows/windows-setup.yml](.github/workflows/windows-setup.yml)），每次签名都要人工批准。
+- 角色：作者 / 审核 / 批准 —— [@uesrbai](https://github.com/uesrbai)（仓库所有者）。外部贡献（Pull Request）合入前由所有者审核。
+- 隐私：见上面的[隐私](#隐私)一节。本程序除非用户要求（检查更新、下载、提交贡献），不会把信息发到其他联网系统。
 
 ## 许可协议
 

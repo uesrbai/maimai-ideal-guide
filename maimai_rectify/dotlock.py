@@ -19,6 +19,7 @@ offsets before and (with --eval) after locking.
 import os, sys, time
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import cv2
+import livepreview
 try:
     import cvio  # noqa: F401  中文路径也能读写图片（Windows）
 except ImportError:
@@ -437,6 +438,8 @@ def _measure_range(start, end, video, Hcan, JW, live, A, tpls, btpls, buttons_on
                 Hc1, u = Hc2, u2
             off0[j], sc0[j] = pos - EXP, sc
             nbtn[j] = (bsc > B_MIN).sum()
+            if livepreview.want(primary=(start == 0)):     # 处理画面（默认关闭）
+                livepreview.save(livepreview.draw_pose(fr, np.linalg.inv(Hc1)), f'lock  frame {i}  dots {u}  buttons {nbtn[j]}')
             if u > 0:
                 C = A @ Hc1 @ np.linalg.inv(Hcan[i]) @ np.linalg.inv(A)
                 disp[j] = cv2.perspectiveTransform(ANCH_PX[None], C.astype(np.float32))[0] - ANCH_PX
@@ -461,6 +464,9 @@ def _measure_range(start, end, video, Hcan, JW, live, A, tpls, btpls, buttons_on
                 C, u = C2 @ C, u2
             disp[j] = cv2.perspectiveTransform(ANCH_PX[None], C)[0] - ANCH_PX
             used[j] = u
+        if livepreview.want(primary=(start == 0)):     # 处理画面（默认关闭）：锁定后的位置
+            Hshow = np.linalg.inv(A) @ C @ A @ Hcan[i] if C is not None else Hcan[i]
+            livepreview.save(livepreview.draw_pose(fr, np.linalg.inv(Hshow)), f'lock  frame {i}  dots {u}  buttons {nbtn[j]}')
         if u < 4 and not BUTTONS_ONLY:
             # maybe a menu / result screen: measure the round display edge too;
             # whether to use it is decided per segment below

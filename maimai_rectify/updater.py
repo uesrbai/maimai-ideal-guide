@@ -64,6 +64,28 @@ def _local_sha():
     return _load(STATE, {}).get('sha')
 
 
+def version_string():
+    """给界面看的版本：v0.1.0（有提交号就加上前 7 位）。"""
+    try:
+        from maimai_rectify import __version__
+    except Exception:
+        __version__ = '?'
+    sha = _local_sha()
+    return f'v{__version__}' + (f' ({sha[:7]})' if sha else '')
+
+
+def _remote_version(sha, timeout=8):
+    """main 上那个提交的版本号（读 maimai_rectify/__init__.py），读不到就 None。"""
+    import re
+    try:
+        with urllib.request.urlopen(f'https://raw.githubusercontent.com/{OWNER_REPO}/{sha}/maimai_rectify/__init__.py',
+                                    timeout=timeout) as r:
+            m = re.search(r"__version__\s*=\s*'([^']+)'", r.read().decode())
+            return m.group(1) if m else None
+    except Exception:
+        return None
+
+
 def check(timeout=8):
     """返回 dict：code（有新提交时 {'from', 'to', 'message'}）、models（有更新的模型列表）、error。不改动任何东西。"""
     out = dict(code=None, models=[], error=None)
@@ -72,7 +94,8 @@ def check(timeout=8):
         sha, msg = c['sha'], c['commit']['message'].split('\n')[0]
         cur = _local_sha()
         if cur != sha:
-            out['code'] = dict(to=sha, frm=cur, message=msg, date=c['commit']['committer']['date'])
+            out['code'] = dict(to=sha, frm=cur, message=msg, date=c['commit']['committer']['date'],
+                               version=_remote_version(sha, timeout))
     except Exception as e:
         out['error'] = f'检查程序更新失败：{e}'
         return out
@@ -96,7 +119,8 @@ def describe(info):
         lines.append(info['error'])
     c = info.get('code')
     if c:
-        lines.append(f'程序有新版本：{c["message"]}（{c["date"][:10]}，{c["to"][:7]}）')
+        lines.append(f'程序有新版本：{version_string()} → ' + (f'v{c["version"]} ' if c.get('version') else '') +
+                     f'({c["to"][:7]})：{c["message"]}（{c["date"][:10]}）')
     for m in info.get('models', []):
         lines.append(f'模型有更新：{m["name"]}（{m["size"] / 1e6:.1f} MB，{m["updated"][:10]}）')
     return lines or ['已是最新']

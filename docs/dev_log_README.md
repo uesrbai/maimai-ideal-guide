@@ -291,3 +291,9 @@ python stabilize.py sdr.mp4 lockS.npz out_stab [--mode smooth|tripod] [--sigma 0
 - 接口：`GET /api/layouts`；`POST /api/jobs/<id>/layout/preview`、`/layout/compose`（版式 = 预设 + 页面改动，见 `web.layout_from`）。
 - `compose.py` 新组件 `text`、`template`；`render3.py` 不压暗、纯屏幕版缺口模糊延伸。
 
+## v24：签名准备、版本号、选视频、实时处理画面
+
+- 发布：改 `maimai_rectify/__init__.py` 的 `__version__` → 提交 → 推同名标签 `v版本号` → GitHub Actions 构建 `maiig-setup.exe`（配了 SignPath 就签名）并发布到 Releases。
+- 新模块：`uninstall.py`、`pickers.py`、`fetch.py`、`browsers.py`、`livepreview.py`；工具：`tools/make_version_file.py`。
+- 新命令：`maiig uninstall`；`maiig run` 接受网络链接。
+

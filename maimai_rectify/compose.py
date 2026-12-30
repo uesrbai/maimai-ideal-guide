@@ -58,7 +58,10 @@ except Exception:          # 直接用 python xxx.py 跑时
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 LAYOUT_DIR = os.path.join(HERE, 'layouts')
-VIDEO_EXT = ('.mp4', '.mov', '.m4v', '.mkv', '.webm', '.avi', '.flv')
+try:
+    from pickers import VIDEO_EXT
+except ImportError:
+    from maimai_rectify.pickers import VIDEO_EXT
 SLOTS = {                         # 槽位：x, y（画布比例）, size（画布高度比例）
     'landscape': {'left': (0.135, 0.30, 0.40), 'right': (0.865, 0.30, 0.40)},
     'portrait': {'left': (0.25, 0.135, 0.17), 'right': (0.75, 0.135, 0.17)},

@@ -506,3 +506,16 @@ python stabilize.py sdr.mp4 lockJ.npz out_stab
     `compose` 新增 `text`（Pillow 渲染，找系统 CJK 字体）和 `template`（整张画布的框图）组件；依赖加了 pillow。
   - 终端界面的提示同时写进状态栏，错误提示 6 秒自动消失、宽度收窄。
   - 测过：浏览器里拖动改中心、加文字和套图框、预览一帧，图像正确、无控制台错误。
+- **签名、版本号、选视频、实时画面**（用户反馈：bat 有“无法验证发布者”警告、看不到版本号、每次要粘贴路径、格式少、不能贴链接、处理中标不了点、想看处理过程、计时两秒一跳、页面不更新时要能刷新）：
+  - Windows 安装程序 `maiig-setup.exe`：`launcher/maiig_setup.py` 用 PyInstaller 打包（打包后自己找系统 Python，没有就用 winget 装，再建 `~/.maiig/venv`）；
+    `.github/workflows/windows-setup.yml` 在 GitHub 托管的 Windows 机器上构建，配了 `SIGNPATH_API_TOKEN` 就提交 SignPath 签名（每次人工批准），推 `v*` 标签就发布到 Releases；
+    `.signpath/artifact-configuration.xml`；README 加了 Code signing policy、隐私、卸载。本机用 Linux 版 PyInstaller 测过：找 Python → 建环境 → 从 GitHub 装 → 加 PATH → 启动 → 卸载全部删干净。Windows 上的 exe 还没实际跑过。
+  - 版本号：`maimai_rectify.__version__` 是唯一来源（pyproject 动态读取）；终端界面标题栏、网页左上角、`maiig --version` 显示 `v0.1.0 (提交号)`，有更新时写出新版本号。
+  - `maiig uninstall` / `maiig-setup.exe --uninstall`：删 `~/.maiig` 和 PATH 入口，不删成品。
+  - 选视频：`pickers.py` 调系统选文件窗口（Windows/Linux 用 Tk 子进程，Mac 用 osascript，Linux 优先 zenity/kdialog）；网页只在本机访问时可用，否则退回网页里的列表。格式扩到 .mkv .flv .ts .m2ts .wmv 等 20 种。
+  - 网络链接：`fetch.py`，直链用标准库下载，网页链接用可选的 yt-dlp（一键启动问要不要装）；网页任务多一步“下载网络视频”。
+  - 成品默认目录改到用户的“视频”文件夹 / `maiig_out`（原来跟着当前目录走，管理员 PowerShell 会写进 System32）。`maiig web` 每次先问用哪个浏览器打开。
+  - 标点：中文输入法开着时 `e.key` 是 `Process`，按键不认 —— 改用物理键位 `e.code`；另加工具栏按钮，不按键也能标。保存提示写明要停止再继续才会用新标注。
+  - 处理画面（`livepreview.py`，默认关）：track / dotlock / render3 / stabilize 每秒存一张带判定环、判定点、按键标记的小图；关着时每秒只查一次开关文件。
+    实测第一轮锁定：关 43.0 / 49.7 秒，开 45.7 / 47.1 秒，差别在波动范围内。
+  - 进度每 1 秒更新（流水线计时、网页轮询）；网页进度条按正在跑那一步的百分比平滑前进、带流光，正在跑的步骤转圈，终端界面状态列转圈；任务页和“我的视频”有“刷新”按钮，连接断了会提示并每秒重试。

@@ -170,6 +170,16 @@ S = {
                   'Video {dur} (about {nf} frames, {w}×{h}), {j} cores, {why}: {tail}'),
     'plan_run': ('要跑 {n} 步，预计共约 {x}', '{n} ステップ、予想合計 約 {x}', '{n} steps, about {x} in total'),
     'plan_all_done': ('全部已完成', 'すべて完了済み', 'everything is already done'),
+    'br_title': ('用哪个浏览器打开网页界面？', 'どのブラウザで Web 画面を開きますか？', 'Open the web interface in which browser?'),
+    'br_default': ('系统默认浏览器', '既定のブラウザ', 'System default browser'),
+    'br_none': ('不打开（我自己复制地址）', '開かない（アドレスを自分でコピー）', "Don't open (I'll copy the address)"),
+    'br_ask': ('输入数字，直接回车 = 1：', '番号を入力（Enter のみ = 1）：', 'Enter a number (Enter = 1): '),
+    'br_copy': ('没有打开浏览器。把这个地址复制到浏览器里：{url}', 'ブラウザは開きません。このアドレスをブラウザに貼り付けてください：{url}',
+                'Not opening a browser. Paste this address into one: {url}'),
+    'dl_title': ('下载网络视频', 'ネット動画をダウンロード', 'Download the web video'),
+    'dl_desc': ('先把链接里的视频下载到本机（视频网站的链接要用 yt-dlp）', 'リンクの動画をまず PC にダウンロード（動画サイトは yt-dlp を使用）',
+                'Downloads the linked video first (video-site links use yt-dlp)'),
+    'dl_note': ('网络链接：先下载，下载完才能估算耗时', 'ネットのリンク：ダウンロード後に所要時間を見積もります', 'Web link: the time estimate comes after the download'),
     'lang_set': ('界面语言已改为：{x}', '表示言語を変更しました：{x}', 'Interface language set to: {x}'),
 }
 

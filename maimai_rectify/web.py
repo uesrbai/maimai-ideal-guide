@@ -15,8 +15,7 @@ from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 STATIC = os.path.join(HERE, 'web')
-VIDEO_EXT = ('.mov', '.mp4', '.m4v', '.qt', '.mkv', '.avi', '.webm')
-IMG_EXT = ('.png', '.jpg', '.jpeg', '.webp', '.bmp')
+from pickers import VIDEO_EXT, IMG_EXT
 MIME = {'.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8',
         '.svg': 'image/svg+xml', '.png': 'image/png', '.jpg': 'image/jpeg', '.json': 'application/json',
         '.mp4': 'video/mp4', '.zip': 'application/zip', '.txt': 'text/plain; charset=utf-8', '.csv': 'text/plain; charset=utf-8'}
@@ -79,6 +78,16 @@ def layout_from(data):
     return L
 
 
+def default_base():
+    """成品默认放在用户自己的“视频”文件夹里（Mac：影片），不跟着命令行当前目录走
+    （管理员 PowerShell 的当前目录是 C:\\Windows\\System32，不能往那里写成品）。"""
+    home = os.path.expanduser('~')
+    for d in ('Videos', 'Movies', '视频', '影片'):
+        if os.path.isdir(os.path.join(home, d)):
+            return os.path.join(home, d, 'maiig_out')
+    return os.path.join(home, 'maiig_out')
+
+
 class Job:
     def __init__(self, jid, video, out, modes, backend, song, force):
         self.id, self.video, self.out = jid, video, out
@@ -133,7 +142,16 @@ class Manager:
             self.jobs[d] = j
 
     def submit(self, video, modes, backend, song, force, out=None):
-        stem = safe_name(os.path.splitext(os.path.basename(video))[0])
+        import fetch
+        url = video if fetch.is_url(video) else None
+        if url:                                    # 网络链接：先排队，轮到时先下载（下载进度在“下载网络视频”这一步）
+            u = urllib.parse.urlparse(url)
+            tail = [x for x in u.path.split('/') if x][-1:] or [u.netloc]
+            q = urllib.parse.parse_qs(u.query).get('v', [''])[0]
+            stem = safe_name(os.path.splitext(q or tail[0])[0])[:60] or 'web_video'
+            video = os.path.join(self.out_base, '_downloads', stem + '.pending')     # 下到这次服务的成品目录里
+        else:
+            stem = safe_name(os.path.splitext(os.path.basename(video))[0])
         jid = os.path.basename(out) if out else stem
         out = out or os.path.join(self.out_base, stem)
         with self.cv:
@@ -141,7 +159,11 @@ class Manager:
             if j and j.state in ('queued', 'running'):
                 raise ValueError('这个视频已经在处理队列里了')
             j = Job(jid, os.path.abspath(video), os.path.abspath(out), modes, backend, song, force)
+            j.url = url
             import pipeline as pl
+            if url:
+                import i18n
+                j.steps['download'] = dict(title=i18n.t('dl_title'), desc=i18n.t('dl_desc'), state='wait', info='')
             for k, t in pl.step_list(modes, None, pl.resolve_backend(backend)[0]):
                 j.steps[k] = dict(title=t, desc=pl.DESC.get(k, ''), state='wait', info='')
             self.jobs.pop(jid, None)
@@ -177,6 +199,19 @@ class Manager:
             def log(line, j=j):
                 j.log.append(line)
             try:
+                if getattr(j, 'url', None) and not os.path.isfile(j.video):
+                    import fetch
+                    on_step('download', 'run', '')
+                    prog = pl.Progress()
+
+                    def dlog(line, j=j):
+                        rest = prog.feed(line)
+                        if prog.parts:
+                            on_step('download', 'progress', f'{round(100 * prog.frac())}%')
+                        if rest:
+                            j.log.append(rest)
+                    j.video = fetch.download(j.url, os.path.join(self.out_base, '_downloads'), log=dlog)
+                    on_step('download', 'done', os.path.basename(j.video))
                 ok, res = pl.run(j.video, j.out, j.modes, force=j.force, log=log, on_step=on_step,
                                  proc_holder=j.procs, backend=j.backend, song_screen=j.song, cancel=j.cancel)
             except Exception as e:
@@ -246,7 +281,13 @@ class App:
         upd = self.update_info or {}
         import updater
         import i18n
-        return dict(lang=i18n.get_lang(), langs=i18n.LANGS, version=__version__, repo=REPO_URL, cores=parallel.jobs(), gpu=gpu, out_base=self.mgr.out_base,
+        try:
+            import updater
+            vs = updater.version_string()
+            newv = (upd.get('code') or {}).get('version')
+        except Exception:
+            vs, newv = f'v{__version__}', None
+        return dict(lang=i18n.get_lang(), langs=i18n.LANGS, version=__version__, version_str=vs, new_version=newv, repo=REPO_URL, cores=parallel.jobs(), gpu=gpu, out_base=self.mgr.out_base,
                     local=self.local_only, update=updater.describe(upd) if (upd.get('code') or upd.get('models')) else [],
                     home=os.path.expanduser('~'))
 
@@ -378,6 +419,9 @@ class Handler(BaseHTTPRequestHandler):
                 n = int(q.get('log', ['200'])[0])
                 d['log'] = list(j.log)[-n:]
                 d['results'] = j.results or outputs_of(j.out)
+                d['live'] = os.path.exists(os.path.join(j.out, 'work', 'preview.on'))
+                pj = os.path.join(j.out, 'work', 'preview.jpg')
+                d['live_t'] = os.path.getmtime(pj) if os.path.exists(pj) else 0
                 d['marks'] = os.path.exists(os.path.join(j.out, 'marks', 'marks.json'))
             return self._send(200, d)
         m = re.match(r'^/api/jobs/([^/]+)/file$', path)
@@ -406,7 +450,7 @@ class Handler(BaseHTTPRequestHandler):
             return self._err(400, str(e))
         media = {k: v for k, v in (data.get('media') or {}).items() if v}
         for v in media.values():
-            if not os.path.isfile(v):
+            if not os.path.isfile(v) and not __import__('fetch').is_url(v):
                 return self._err(400, f'找不到素材文件：{v}')
         if act == 'preview':
             try:
@@ -447,6 +491,13 @@ class Handler(BaseHTTPRequestHandler):
         if path == '/api/plan':
             import pipeline as pl
             v = data.get('video', '')
+            import fetch
+            if fetch.is_url(v):
+                import pipeline as pl, i18n
+                steps = [dict(key='download', title=i18n.t('dl_title'), desc=i18n.t('dl_desc'), est=None)] + \
+                        [dict(key=k, title=t, desc=pl.DESC.get(k, ''), est=None) for k, t in
+                         pl.step_list(data.get('modes') or ['stab'], None, pl.resolve_backend(data.get('backend'))[0])]
+                return self._send(200, dict(total=0, total_text='', note=i18n.t('dl_note'), steps=steps, frames=0, url=True))
             if not os.path.isfile(v):
                 return self._err(400, '找不到这个视频文件')
             out = os.path.join(self.app.mgr.out_base, safe_name(os.path.splitext(os.path.basename(v))[0]))
@@ -458,7 +509,7 @@ class Handler(BaseHTTPRequestHandler):
                                         frames=pl.video_frames(v)))
         if path == '/api/jobs':
             v = data.get('video', '')
-            if not os.path.isfile(v):
+            if not os.path.isfile(v) and not __import__('fetch').is_url(v):
                 return self._err(400, '找不到这个视频文件')
             try:
                 j = self.app.mgr.submit(v, data.get('modes') or ['stab'], data.get('backend'), data.get('song', True),
@@ -472,6 +523,19 @@ class Handler(BaseHTTPRequestHandler):
             if not j:
                 return self._err(404, '没有这个任务')
             return self._layout(j, m.group(2), data)
+        m = re.match(r'^/api/jobs/([^/]+)/live$', path)
+        if m:                                          # 显示处理画面：开 / 关（默认关）
+            j = self._job(m.group(1))
+            if not j:
+                return self._err(404, '没有这个任务')
+            import livepreview
+            w = os.path.join(j.out, 'work'); os.makedirs(w, exist_ok=True)
+            f = livepreview.flag_path(w)
+            if data.get('on'):
+                open(f, 'w').close()
+            elif os.path.exists(f):
+                os.remove(f)
+            return self._send(200, dict(on=os.path.exists(f)))
         m = re.match(r'^/api/jobs/([^/]+)/(stop|restart|open|pack|contribute)$', path)
         if m:
             j = self._job(m.group(1))
@@ -503,6 +567,15 @@ class Handler(BaseHTTPRequestHandler):
                 except Exception as e:
                     return self._err(500, f'失败：{e}')
                 return self._send(200, dict(ok=True, file=os.path.relpath(p, j.out)))
+        if path == '/api/pick':                        # 本机打开时：调起系统的选文件窗口
+            if not self.app.local_only or self.client_address[0] not in ('127.0.0.1', '::1'):
+                return self._err(400, 'remote')
+            import pickers
+            try:
+                p = pickers.pick_file(data.get('kind') or 'video', data.get('title') or 'maiig', data.get('dir'))
+            except pickers.Unavailable as e:
+                return self._err(501, str(e))
+            return self._send(200, dict(path=p))
         if path == '/api/lang':
             import i18n
             try:
@@ -666,8 +739,8 @@ def serve(host='127.0.0.1', port=8765, out_base='maiig_out', token=None, open_br
         log('  只有这台电脑能打开。要给手机、局域网或 frp / 域名访问：maiig web --host 0.0.0.0')
     log(f'  成品保存在：{app.mgr.out_base}')
     if open_browser:
-        import webbrowser
-        threading.Timer(0.8, lambda: webbrowser.open(f'http://127.0.0.1:{port}/{q}')).start()
+        import browsers
+        browsers.choose_and_open(f'http://127.0.0.1:{port}/{q}', log=log)      # 每次都问用哪个浏览器
     try:
         srv.serve_forever()
     except KeyboardInterrupt:
@@ -684,7 +757,7 @@ def main(argv=None):
     ap = argparse.ArgumentParser(description='maiig 网页界面')
     ap.add_argument('--host', default='127.0.0.1', help='127.0.0.1 = 只给本机；0.0.0.0 = 局域网 / frp / 域名（需要口令）')
     ap.add_argument('--port', type=int, default=8765)
-    ap.add_argument('--out-base', default=os.path.join(os.getcwd(), 'maiig_out'), help='成品保存在哪')
+    ap.add_argument('--out-base', default=default_base(), help='成品保存在哪')
     ap.add_argument('--token', default=None, help='访问口令（--host 0.0.0.0 时不给就随机生成）')
     ap.add_argument('--no-browser', action='store_true')
     a = ap.parse_args(argv)

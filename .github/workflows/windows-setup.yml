@@ -1,0 +1,90 @@
+# Windows 安装程序 maiig-setup.exe：在 GitHub 托管的 Windows 机器上构建；配好 SignPath 后自动提交签名（每次签名要在 SignPath 里人工批准）。
+# 推 v* 标签（版本号要和 maimai_rectify/__init__.py 的 __version__ 一致）就构建并发布到 GitHub Releases；也可以在 Actions 页手动运行（只构建、不发布）。
+name: Windows 安装程序
+
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  actions: read
+
+jobs:
+  build:
+    runs-on: windows-latest
+    outputs:
+      artifact-id: ${{ steps.up.outputs.artifact-id }}
+      version: ${{ steps.ver.outputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: 版本号
+        id: ver
+        shell: bash
+        run: |
+          v=$(python tools/make_version_file.py version_info.txt)
+          echo "version=$v" >> "$GITHUB_OUTPUT"
+          if [[ "$GITHUB_REF" == refs/tags/v* && "${GITHUB_REF#refs/tags/v}" != "$v" ]]; then
+            echo "标签 ${GITHUB_REF#refs/tags/} 和 __version__ $v 不一致"; exit 1
+          fi
+      - name: 打包 exe
+        run: |
+          pip install "pyinstaller>=6,<7"
+          pyinstaller --onefile --console --name maiig-setup --version-file version_info.txt `
+            --add-data "maimai_rectify/i18n.py;maimai_rectify" --add-data "maimai_rectify/uninstall.py;maimai_rectify" `
+            launcher/maiig_setup.py
+      - name: 冒烟测试（只检查、不安装）
+        shell: bash
+        run: echo "" | ./dist/maiig-setup.exe --check || true
+      - name: 上传（未签名）
+        id: up
+        uses: actions/upload-artifact@v4
+        with:
+          name: maiig-setup-unsigned
+          path: dist/maiig-setup.exe
+          if-no-files-found: error
+
+  sign:
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - name: 有没有配 SignPath
+        id: cfg
+        env:
+          TOKEN: ${{ secrets.SIGNPATH_API_TOKEN }}
+        run: echo "enabled=$([ -n "$TOKEN" ] && echo yes || echo no)" >> "$GITHUB_OUTPUT"
+      - name: 提交 SignPath 签名（等人工批准）
+        if: steps.cfg.outputs.enabled == 'yes'
+        uses: signpath/github-action-submit-signing-request@v3
+        with:
+          api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
+          organization-id: ${{ vars.SIGNPATH_ORGANIZATION_ID }}
+          project-slug: maimai-ideal-guide
+          signing-policy-slug: ${{ startsWith(github.ref, 'refs/tags/v') && 'release-signing' || 'test-signing' }}
+          artifact-configuration-slug: initial
+          github-artifact-id: ${{ needs.build.outputs.artifact-id }}
+          wait-for-completion: true
+          output-artifact-directory: signed
+      - name: 没配 SignPath 时用未签名的
+        if: steps.cfg.outputs.enabled != 'yes'
+        uses: actions/download-artifact@v4
+        with:
+          name: maiig-setup-unsigned
+          path: signed
+      - uses: actions/upload-artifact@v4
+        with:
+          name: maiig-setup
+          path: signed/maiig-setup.exe
+      - name: 发布到 GitHub Releases
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v3
+        with:
+          files: signed/maiig-setup.exe
+          name: maiig v${{ needs.build.outputs.version }}
+          body: |
+            Windows：下载 maiig-setup.exe 双击运行（会先列出缺什么、问你一次再装）。Mac / Linux：见 README 的“安装”。
+            Code signing policy: https://github.com/uesrbai/maimai-ideal-guide#code-signing-policy

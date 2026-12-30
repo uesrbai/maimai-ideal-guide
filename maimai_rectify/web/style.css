@@ -61,7 +61,17 @@ h2 { margin: 0; font-size: 15px; }
 .kv span:last-child { white-space: nowrap; }
 main:focus { outline: none; }
 .bar { height: 8px; background: #e9ecef; border-radius: 2px; overflow: hidden; }
-.bar i { display: block; height: 100%; background: var(--pri2); }
+.bar i { display: block; height: 100%; background: var(--pri2); transition: width .95s linear; }
+.bar.live i { background-image: linear-gradient(90deg, rgba(255,255,255,0) 0, rgba(255,255,255,.55) 50%, rgba(255,255,255,0) 100%);
+  background-size: 200px 100%; background-repeat: no-repeat; animation: shimmer 1.6s linear infinite; }
+@keyframes shimmer { from { background-position: -200px 0; } to { background-position: calc(100% + 200px) 0; } }
+@keyframes spin { to { transform: rotate(360deg); } }
+@keyframes breathe { 0%, 100% { box-shadow: inset 3px 0 0 var(--pri2); } 50% { box-shadow: inset 6px 0 0 var(--pri2); } }
+.st.run { position: relative; color: transparent; }
+.st.run::before { content: ''; position: absolute; width: 12px; height: 12px; border: 2px solid var(--ink); border-right-color: transparent; border-radius: 50%; animation: spin .8s linear infinite; }
+.steps li.run { animation: breathe 1.6s ease-in-out infinite; }
+.b-run { animation: pulse 1.6s ease-in-out infinite; }
+@keyframes pulse { 50% { opacity: .55; } }
 .steps { list-style: none; margin: 0; padding: 0; }
 .steps li { display: flex; flex-wrap: wrap; gap: 12px; align-items: flex-start; padding: 10px 18px; border-bottom: 1px solid #f1f3f5; }
 .steps li.run { background: var(--sky2); box-shadow: inset 3px 0 0 var(--pri2); }
@@ -95,7 +105,7 @@ dialog::backdrop { background: rgba(33, 37, 41, .35); }
 #toast { position: fixed; right: 20px; bottom: 20px; max-width: 420px; background: #212529; color: #fff; padding: 10px 14px; border-radius: 4px; opacity: 0; transition: opacity .2s; pointer-events: none; }
 #toast.show { opacity: .95; }
 @media (max-width: 720px) { .side { flex: 1 1 100%; border-right: 0; border-bottom: 1px solid var(--line); } .side nav { flex-direction: row; flex-wrap: wrap; } .side-bottom { display: none; } main { padding: 16px; } }
-@media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
+@media (prefers-reduced-motion: reduce) { * { transition: none !important; animation: none !important; } .st.run { color: var(--ink); } }
 
 .lay-card .thumb { width: 100%; display: flex; justify-content: center; padding: 6px 0 8px; }
 .lay-card .thumb svg { border: 1px solid var(--line); border-radius: 2px; }

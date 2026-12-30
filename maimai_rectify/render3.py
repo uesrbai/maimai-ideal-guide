@@ -21,6 +21,7 @@ writes rectified.mp4, compare.mp4, quality.csv, plate.png
 """
 import os, sys, subprocess, time
 import cv2
+import livepreview
 try:
     import cvio  # noqa: F401  中文路径也能读写图片（Windows）
 except ImportError:
@@ -582,6 +583,8 @@ def main():
         def flush_one():
             i_, fut = q.popleft()
             rect, left = fut.result()
+            if livepreview.want():                  # 处理画面（默认关闭）：左原片 + 右成品
+                livepreview.save(np.hstack([left, rect]), f'render  frame {i_}')
             e1.stdin.write(rect.tobytes())
             e2.stdin.write(np.hstack([left, rect]).tobytes())
             if i_ % 500 == 0:

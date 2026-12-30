@@ -20,12 +20,14 @@ HOME = os.path.expanduser('~')
 BASE = os.path.join(HOME, '.maiig')
 VENV = os.path.join(BASE, 'venv')
 SYS = platform.system()          # Windows / Darwin / Linux
+FROZEN = getattr(sys, 'frozen', False)     # 打包成 Windows 安装程序 maiig-setup.exe（PyInstaller）时
 HERE = os.path.dirname(os.path.abspath(__file__))
-REPO = os.path.dirname(HERE)      # 脚本在仓库里时，从本地装（改了代码立即生效）
+REPO = sys._MEIPASS if FROZEN else os.path.dirname(HERE)      # 脚本在仓库里时，从本地装（改了代码立即生效）
 YES = '--yes' in sys.argv
 CHECK_ONLY = '--check' in sys.argv
 REQUIRED_ONLY = '--required' in sys.argv          # 启动脚本刚装完 Python 时用：必需的已经问过了，不再问
-PASS = [a for a in sys.argv[1:] if a not in ('--yes', '--check', '--required')]
+UNINSTALL = '--uninstall' in sys.argv
+PASS = [a for a in sys.argv[1:] if a not in ('--yes', '--check', '--required', '--uninstall')]
 
 # ---------------------------------------------------------------- 三种语言（中文 / 日本語 / English）
 
@@ -80,6 +82,13 @@ MSG = {
     'ff_reopen': ('  如果 ffmpeg 刚装好但还提示缺：关掉这个窗口，重新双击 maiig.bat', '  ffmpeg を入れた直後なのに足りないと出る場合：このウィンドウを閉じて maiig.bat をもう一度ダブルクリック',
                   '  If ffmpeg was just installed but still shows as missing: close this window and double-click maiig.bat again'),
     'all_ok': ('检查完毕，全部就绪。', '確認完了。すべて準備できています。', 'Check done. Everything is ready.'),
+    'py_why': ('运行 maiig 要用（装好后 maiig 在自己单独的环境里，不影响别的软件）', 'maiig の実行に必要（maiig は専用環境に入り、他のソフトに影響しません）',
+               'needed to run maiig (maiig gets its own environment; other software is unaffected)'),
+    'py_manual': ('没有 winget：请从 https://www.python.org/downloads/ 安装 Python 3.12（勾选 Add python.exe to PATH）', 'winget がありません：https://www.python.org/downloads/ から Python 3.12 を入れてください',
+                  'No winget: install Python 3.12 from https://www.python.org/downloads/ (tick Add python.exe to PATH)'),
+    'ytdlp_why': ('可选：直接贴 B 站 / YouTube 等视频网站的链接时用来下载（只下载你有权使用的视频）', '任意：YouTube / bilibili などのリンクを貼ったときのダウンロードに使用',
+                  'optional: downloads videos when you paste a YouTube / bilibili link (only videos you may use)'),
+    'close': ('按回车关闭窗口', 'Enter で閉じます', 'Press Enter to close'),
     'starting': ('启动 maiig …', 'maiig を起動します…', 'Starting maiig…'),
 }
 _I = {'zh': 0, 'ja': 1, 'en': 2}
@@ -164,8 +173,38 @@ def install_source():
     return [f'{REPO_URL}/archive/refs/heads/main.zip']
 
 
+def _py_ok(cmd):
+    try:
+        return subprocess.call(cmd + ['-c', 'import sys, venv; sys.exit(0 if sys.version_info >= (3, 10) else 1)'],
+                               stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=20) == 0
+    except Exception:
+        return False
+
+
+def system_python():
+    """用来建 ~/.maiig/venv 的 Python。脚本本身就跑在 Python 里时用它；打包成 exe 时去找系统里装的 Python 3.10+。"""
+    if not FROZEN:
+        return [sys.executable]
+    la = os.environ.get('LOCALAPPDATA', '')
+    cands = [['py', '-3.12'], ['py', '-3'], ['python']] + [[os.path.join(la, 'Programs', 'Python', f'Python3{v}', 'python.exe')]
+                                                          for v in (13, 12, 11, 10)]
+    for c in cands:
+        if (os.path.isabs(c[0]) and not os.path.isfile(c[0])) or (not os.path.isabs(c[0]) and not shutil.which(c[0])):
+            continue
+        if 'WindowsApps' in (shutil.which(c[0]) or ''):        # 微软商店的占位 python.exe，不是真的 Python
+            continue
+        if _py_ok(c):
+            return c
+    return None
+
+
+def install_python():
+    rc = run(['winget', 'install', '-e', '--id', 'Python.Python.3.12', '--accept-package-agreements', '--accept-source-agreements'])
+    return rc == 0 and system_python() is not None
+
+
 def maiig_steps():
-    return [[sys.executable, '-m', 'venv', VENV], [venv_python(), '-m', 'pip', 'install', '-U', 'pip'],
+    return [(system_python() or ['python']) + ['-m', 'venv', VENV], [venv_python(), '-m', 'pip', 'install', '-U', 'pip'],
             [venv_python(), '-m', 'pip', 'install'] + install_source()]
 
 
@@ -310,6 +349,13 @@ def plan():
                 winget_links()
                 return rc == 0 and ffmpeg_ok()
             todo.append(dict(name='ffmpeg', why=_('ff_why'), how=' '.join(cmd), required=True, do=do_ff))
+    if FROZEN and not maiig_installed():
+        if system_python():
+            ready.append('Python ' + ' '.join(system_python()))
+        elif shutil.which('winget'):
+            todo.append(dict(name='Python 3.12', why=_('py_why'), how='winget install Python.Python.3.12', required=True, do=install_python))
+        else:
+            todo.append(dict(name='Python 3.12', why=_('py_why'), how=_('py_manual'), required=True, do=None))
     if maiig_installed():
         ready.append(f'maiig（{VENV}）')
         have_ort = subprocess.call([venv_python(), '-c', 'import onnxruntime'], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL) == 0
@@ -330,6 +376,13 @@ def plan():
                          do=lambda pkg=pkg: run([venv_python(), '-m', 'pip', 'install', pkg]) == 0))
     elif have_ort:
         ready.append('GPU 推理组件（onnxruntime）')
+    have_ytdlp = os.path.exists(venv_python()) and subprocess.call([venv_python(), '-c', 'import yt_dlp'], stdout=subprocess.DEVNULL,
+                                                                    stderr=subprocess.DEVNULL) == 0
+    if not have_ytdlp and not _cfg().get('skip_ytdlp'):
+        todo.append(dict(name='yt-dlp', why=_('ytdlp_why'), how='pip install yt-dlp', required=False,
+                         do=lambda: run([venv_python(), '-m', 'pip', 'install', 'yt-dlp']) == 0))
+    elif have_ytdlp:
+        ready.append('yt-dlp')
     return ready, todo
 
 
@@ -392,7 +445,7 @@ def main():
         say('')
         chosen = ask_once(todo)
         if chosen and any(not t['required'] for t in todo) and not any(not t['required'] for t in chosen):
-            _set_cfg(skip_gpu_extras=True)          # 不装可选的 GPU 组件：以后不再问（maiig model check 里还能看到）
+            _set_cfg(skip_gpu_extras=True, skip_ytdlp=True)          # 不装可选的 GPU 组件：以后不再问（maiig model check 里还能看到）
         failed = []
         for t in chosen:
             say(_('installing', x=t['name']))
@@ -414,5 +467,23 @@ def main():
     return subprocess.call([venv_maiig()] + PASS)
 
 
+def entry():
+    if UNINSTALL:
+        sys.path.insert(0, os.path.join(REPO, 'maimai_rectify'))
+        import uninstall
+        rc = uninstall.main(YES)
+    else:
+        try:
+            rc = main()
+        except KeyboardInterrupt:
+            rc = 1
+    if FROZEN:                     # 双击 exe 打开的窗口：结束后停一下，别一闪就关
+        try:
+            input(_('close'))
+        except Exception:
+            pass
+    return rc
+
+
 if __name__ == '__main__':
-    sys.exit(main())
+    sys.exit(entry())

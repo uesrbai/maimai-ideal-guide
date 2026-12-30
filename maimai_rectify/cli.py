@@ -14,6 +14,7 @@
   maiig mark 视频 [-o 输出目录]   画面框定位器：浏览器里手动标内框 / 外框 / 判定点 / 分区（之后 maiig run 会用它初始化）
   maiig web [--host 0.0.0.0]    打开网页界面（地址、端口打印在终端里；局域网 / frp / 域名访问要口令）
   maiig lang zh|ja|en           界面语言：中文 / 日本語 / English（默认跟系统）
+  maiig uninstall               卸载（删 ~/.maiig 和 PATH 入口，不删成品）
   maiig update [--check]        更新程序和模型（从 GitHub）；--auto auto 以后启动时自动更新
   maiig contribute 输出目录      把结果打成训练数据贡献包（帮助改进模型；只在本机生成，不上传）
   maiig pack 输出目录 [-o 包.zip] 打包分析包（标注 + 标注帧对照图 + 缩略图 + 日志，不含整段视频），发给开发者改进算法
@@ -32,7 +33,8 @@ if HERE not in sys.path:
 def default_out(video):
     stem = os.path.splitext(os.path.basename(video))[0]
     safe = ''.join(c if (c.isalnum() or c in ' ._-') else '_' for c in stem)
-    return os.path.join(os.getcwd(), 'maiig_out', safe)
+    from web import default_base
+    return os.path.join(default_base(), safe)
 
 
 def env_report():
@@ -137,6 +139,9 @@ def cmd_run(a):
     if bad:
         print(f'不认识的成品：{bad}（可选 stab, cabinet, screen, compose）')
         return 2
+    import fetch
+    if fetch.is_url(a.video):                       # 网络视频链接：先下载
+        a.video = fetch.download(a.video)
     out = a.out or default_out(a.video)
     only = [s.strip() for s in a.only.split(',')] if a.only else None
     media = {'left': a.chart, 'right': a.right}
@@ -251,7 +256,12 @@ def main(argv=None):
         return choose_ui()
     from maimai_rectify import __version__
     ap = argparse.ArgumentParser(prog='maiig', description='舞萌DX录像防抖 / 正视角还原。不带参数运行：先选终端界面还是网页界面。')
-    ap.add_argument('--version', action='version', version=f'maiig {__version__}')
+    try:
+        from maimai_rectify import updater as _up
+        _vs = _up.version_string()
+    except Exception:
+        _vs = f'v{__version__}'
+    ap.add_argument('--version', action='version', version=f'maiig {_vs}')
     sub = ap.add_subparsers(dest='cmd')
     r = sub.add_parser('run', help='一条命令跑完全流程')
     r.add_argument('video')
@@ -305,11 +315,13 @@ def main(argv=None):
     wb = sub.add_parser('web', help='打开网页界面（本机服务，打印地址和端口，一直运行到主动停止）')
     wb.add_argument('--host', default='127.0.0.1', help='127.0.0.1 只给本机；0.0.0.0 给局域网 / frp / 域名（需要口令）')
     wb.add_argument('--port', type=int, default=8765)
-    wb.add_argument('--out-base', default=None, help='成品保存在哪（默认 ./maiig_out）')
+    wb.add_argument('--out-base', default=None, help='成品保存在哪（默认：用户的“视频”文件夹 / maiig_out）')
     wb.add_argument('--token', default=None, help='访问口令（--host 0.0.0.0 时不给就随机生成）')
     wb.add_argument('--no-browser', action='store_true')
     lg = sub.add_parser('lang', help='界面语言 / 表示言語 / interface language')
     lg.add_argument('lang', nargs='?', choices=['zh', 'ja', 'en'])
+    un = sub.add_parser('uninstall', help='卸载 maiig（不删成品）')
+    un.add_argument('--yes', action='store_true')
     up = sub.add_parser('update', help='更新程序和模型（从 GitHub）')
     up.add_argument('--check', action='store_true', help='只检查'); up.add_argument('--yes', action='store_true', help='不问直接更新')
     up.add_argument('--auto', choices=['ask', 'auto', 'off'], help='启动时：先问 / 自动更新 / 不检查')
@@ -336,7 +348,7 @@ def main(argv=None):
         return 0
     if a.cmd == 'web':
         import web
-        web.serve(a.host, a.port, a.out_base or os.path.join(os.getcwd(), 'maiig_out'), a.token, not a.no_browser)
+        web.serve(a.host, a.port, a.out_base or web.default_base(), a.token, not a.no_browser)
         return 0
     if a.cmd == 'lang':
         import i18n
@@ -346,6 +358,9 @@ def main(argv=None):
         else:
             print(f'{i18n.get_lang()}  ({"  ".join(f"{k}={v}" for k, v in i18n.LANGS.items())})')
         return 0
+    if a.cmd == 'uninstall':
+        import uninstall
+        return uninstall.main(a.yes)
     if a.cmd == 'update':
         import updater
         return updater.main((['--check'] if a.check else []) + (['--yes'] if a.yes else []) + (['--auto', a.auto] if a.auto else []))

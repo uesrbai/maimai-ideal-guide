@@ -23,7 +23,8 @@ from tui_i18n import tr
 import compose as cp
 import json
 
-VIDEO_EXT = ('.mov', '.mp4', '.m4v', '.mkv', '.avi', '.mts')
+from pickers import VIDEO_EXT
+SPIN = '⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏'
 ICON = {'wait': '·', 'skip': tr('↷ 跳过'), 'run': tr('▶ 进行中'), 'done': tr('✓ 完成'), 'fail': tr('✗ 失败'), 'fallback': tr('! 用了退路')}
 
 HELP = """\
@@ -181,11 +182,11 @@ class MaiigApp(App):
                 with VerticalScroll(id='run'):
                     with HorizontalScroll(classes='row'):
                         yield Label(tr('视频'))
-                        yield Input(value=self.init_video, placeholder=tr('视频文件路径（.mov / .mp4）'), id='video')
+                        yield Input(value=self.init_video, placeholder=tr('视频文件路径或网络视频链接'), id='video')
                         yield Button(tr('浏览'), id='browse')
                     with HorizontalScroll(classes='row'):
                         yield Label(tr('输出目录'))
-                        yield Input(placeholder=tr('默认：./maiig_out/<视频名>'), id='out')
+                        yield Input(placeholder=tr('默认：') + __import__('web').default_base(), id='out')
                     with HorizontalScroll(classes='row'):
                         yield Label(tr('成品'))
                         yield Checkbox(tr('防抖版'), True, id='m-stab')
@@ -313,6 +314,11 @@ class MaiigApp(App):
         e.add_column(tr('项目'), key='k', width=16)
         e.add_column('', key='ok', width=3)
         e.add_column(tr('说明'), key='v')
+        try:
+            import updater
+            self.sub_title = f'{tr("舞萌DX录像防抖 / 正视角还原")}  ·  {updater.version_string()}'
+        except Exception:
+            pass
         self.refresh_env()
         if self.init_video:
             self.video_changed(self.init_video)
@@ -473,6 +479,9 @@ class MaiigApp(App):
                 return
             if state != 'progress':
                 t.update_cell(key, 'state', ICON.get(state, state))
+            else:                                      # 每秒一次的进度：状态列转圈，看得出在动
+                self._spin = (getattr(self, '_spin', 0) + 1) % len(SPIN)
+                t.update_cell(key, 'state', f'{SPIN[self._spin]} {tr("进行中")}')
             t.update_cell(key, 'info', info or '')
         except Exception:
             pass
@@ -491,7 +500,7 @@ class MaiigApp(App):
 
     def video_changed(self, v):
         out = self.query_one('#out', Input)
-        if v and not out.value.strip():
+        if v and not out.value.strip() and not __import__('fetch').is_url(v):
             from cli import default_out
             out.placeholder = f'{tr("默认：")}{default_out(os.path.expanduser(v))}'
 
@@ -517,10 +526,22 @@ class MaiigApp(App):
         v = self.video()
         start = os.path.dirname(v) if v and os.path.isdir(os.path.dirname(v)) else os.path.expanduser('~')
 
+        self.native_pick(start)
+
+    @work(thread=True, exclusive=True, group='pick')
+    def native_pick(self, start):
+        """先调系统自己的选文件窗口；调不起来（没有图形界面等）再用界面里的列表。"""
+        import pickers
+
         def done(path):
             if path:
                 self.query_one('#video', Input).value = path
-        self.push_screen(PickVideo(start), done)
+        try:
+            p = pickers.pick_file('video', tr('选择视频文件（回车或双击选中，Esc 取消）').split('（')[0], start)
+            if p:
+                self.call_from_thread(done, p)
+        except Exception:
+            self.call_from_thread(self.push_screen, PickVideo(start), done)
 
     @on(Button.Pressed, '#start')
     def start(self):
@@ -615,6 +636,10 @@ class MaiigApp(App):
                 self.call_from_thread(self.notify, tr('已是最新'))
             return
         self._update_info = info
+        if info.get('code'):
+            nv = info['code'].get('version')
+            self.call_from_thread(setattr, self, 'sub_title',
+                                  f'{self.sub_title}  ·  {tr("可更新")}' + (f' → v{nv}' if nv else '') + '（Ctrl+U）')
         msg = '；'.join(updater.describe(info))
         if mode == 'auto' and not force:
             self.call_from_thread(self.notify, msg + tr('。正在自动更新…'), timeout=8)
@@ -671,7 +696,8 @@ class MaiigApp(App):
             self.notify(tr('已经在运行了'), severity='warning')
             return
         v = self.video()
-        if not v or not os.path.isfile(v):
+        import fetch
+        if not v or not (os.path.isfile(v) or fetch.is_url(v)):
             self.notify(tr('请先选择视频文件'), severity='error')
             return
         modes = self.modes()
@@ -705,6 +731,17 @@ class MaiigApp(App):
     def pipeline_worker(self, video, out, modes, force, only, layout=None, backend=None, song_screen=True):
         t0 = time.time()
         cs = self.call_from_thread
+        import fetch
+        if fetch.is_url(video):                      # 网络链接：先下载到本机
+            try:
+                video = fetch.download(video, log=lambda s: None if s.startswith('@progress') else cs(self.log_line, s))
+            except Exception as e:
+                cs(self.log_line, f'{tr("[出错] ")}{e}')
+                cs(self.finished, False, {}, time.time() - t0)
+                return
+            if not self.query_one('#out', Input).value.strip():
+                from cli import default_out
+                out = default_out(video)
         cs(self.log_line, f'{tr("视频：")}{video}')
         cs(self.log_line, f'{tr("输出：")}{out}')
         try:

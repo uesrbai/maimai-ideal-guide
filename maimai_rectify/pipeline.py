@@ -504,7 +504,7 @@ def run(video, out_dir, modes=('stab', 'cabinet', 'screen'), force=False, only=N
     stop_tick = threading.Event()
 
     def ticker():
-        while not stop_tick.wait(2.0):
+        while not stop_tick.wait(1.0):
             try:
                 report()
             except Exception:
@@ -545,10 +545,14 @@ def run(video, out_dir, modes=('stab', 'cabinet', 'screen'), force=False, only=N
         t0 = time.time()
         with lock:
             track['running'][st.key] = (t0, e, prog, st.title)
-        env = dict(os.environ, MAIIG_JOBS=str(max(1, J // nshare)))
+        env = dict(os.environ, MAIIG_JOBS=str(max(1, J // nshare)), MAIIG_LIVE_DIR=os.path.join(out_dir, 'work'))
         attempt = 0
         try:
             while True:
+                try:                                   # 处理画面：换步骤时清掉上一步的图
+                    os.remove(os.path.join(out_dir, 'work', 'preview.jpg'))
+                except OSError:
+                    pass
                 rc = run_cmd(st.cmd(), lg, env=env, proc_holder=proc_holder)
                 ok_now = rc == 0 and all(os.path.exists(p) for p in st.outputs)
                 stopped = cancel is not None and cancel.is_set()

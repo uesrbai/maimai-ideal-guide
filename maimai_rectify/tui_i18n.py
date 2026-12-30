@@ -53,7 +53,7 @@ T = {
     '选项': ('オプション', 'Options'), '回正机台版带歌曲屏': ('正面補正版に楽曲画面を含める', 'Song screen in rectified'), '全部重做': ('すべてやり直す', 'Redo all'),
     '路线': ('ルート', 'Route'), '开始': ('開始', 'Start'), '停止': ('停止', 'Stop'), '画面框定位器': ('位置合わせ', 'Frame marker'), '打包分析包': ('分析パック', 'Analysis pack'),
     '贡献数据': ('データ提供', 'Contribute'), '运行这一步': ('このステップを実行', 'Run this step'), '测量': ('測定', 'Measure'), '重新检查': ('再チェック', 'Check again'),
-    '预计 约 ': ('予想 約 ', 'est. '), '视频文件路径（.mov / .mp4）': ('動画ファイルのパス（.mov / .mp4）', 'Video file path (.mov / .mp4)'),
+    '预计 约 ': ('予想 約 ', 'est. '), '视频文件路径或网络视频链接': ('動画ファイルのパス、またはネット動画のリンク', 'Video file path or a web video link'),
     '默认：./maiig_out/<视频名>': ('既定：./maiig_out/<動画名>', 'Default: ./maiig_out/<video name>'), '版式': ('レイアウト', 'Layout'), '画布': ('キャンバス', 'Canvas'),
     '主画面': ('メイン画面', 'Main'), '焦点形状': ('フォーカス形状', 'Focus shape'), '大小': ('大きさ', 'Size'), '羽化': ('ぼかし幅', 'Feather'),
     '区域外模糊': ('外側のぼかし', 'Outside blur'), '压暗': ('暗さ', 'Dim'), '去色': ('彩度を下げる', 'Desaturate'), '区域外着色': ('外側の着色', 'Outside tint'),
@@ -74,7 +74,7 @@ T = {
     '竖屏 1080×1920': ('縦 1080×1920', 'Portrait 1080×1920'), '方形 1080×1080': ('正方形 1080×1080', 'Square 1080×1080'), '横屏 3840×2160': ('横 3840×2160', 'Landscape 3840×2160'),
     '圆': ('円', 'Circle'), '椭圆': ('楕円', 'Ellipse'), '圆角矩形': ('角丸四角', 'Rounded rect'), '自定义蒙版图片': ('カスタムマスク画像', 'Custom mask image'), '不加': ('なし', 'None'),
     '右上': ('右上', 'Top right'), '左上': ('左上', 'Top left'), '右下': ('右下', 'Bottom right'), '左下': ('左下', 'Bottom left'), '自定义 JSON 文件': ('カスタム JSON ファイル', 'Custom JSON file'),
-    '语言': ('言語', 'Language'), '界面语言已改为：': ('表示言語を変更：', 'Language set to: '), '（重新打开 maiig 后整个界面都会换过来）': ('（maiig を開き直すと全体に反映されます）', ' (reopen maiig to apply everywhere)'),
+    '语言': ('言語', 'Language'), '进行中': ('処理中', 'running'), '可更新': ('更新あり', 'update available'), '界面语言已改为：': ('表示言語を変更：', 'Language set to: '), '（重新打开 maiig 后整个界面都会换过来）': ('（maiig を開き直すと全体に反映されます）', ' (reopen maiig to apply everywhere)'),
 }
 
 

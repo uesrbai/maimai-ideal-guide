@@ -17,6 +17,7 @@ usage: python track.py video.mp4 ref_frame "x1,y1;x2,y2;..." out.npz
 """
 import sys, time
 import cv2
+import livepreview
 try:
     import cvio  # noqa: F401  中文路径也能读写图片（Windows）
 except ImportError:
@@ -316,6 +317,9 @@ def main():
             done[0] += 1
             parallel.progress(done[0], n, lo=0.1, hi=1.0)
             Hn, k, e = trk.step(g, H)
+            if livepreview.want():                  # 处理画面（默认关闭）：当前帧 + 跟踪到的判定环
+                livepreview.save(livepreview.draw_pose(cv2.cvtColor(g, cv2.COLOR_GRAY2BGR), np.linalg.inv(Hn) @ np.array(
+                    [[RT, 0, T / 2], [0, RT, T / 2], [0, 0, 1]], float)), f'track  frame {i}  inliers {k}')
             if k >= 12 and e < 2.5 and sane(Hn, H):
                 # one more iteration from the corrected guess sharpens the fit
                 Hn2, k2, e2 = trk.step(g, Hn)
