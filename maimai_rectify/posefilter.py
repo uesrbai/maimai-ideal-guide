@@ -46,7 +46,26 @@ def _segments(mask):
     return np.split(idx, cuts + 1)
 
 
-def smooth_poses(Hcan, status, far=None, hold_max=15, log=print):
+def _fit(X, w, sig):
+    """按每帧的高斯宽度 sig 做加权局部线性拟合，返回拟合轨迹。"""
+    n = len(X)
+    t = np.arange(n, dtype=float)
+    Y = np.empty_like(X)
+    for k in range(n):
+        r = int(np.ceil(3 * sig[k]))
+        a, b = max(0, k - r), min(n, k + r + 1)
+        ww = w[a:b] * np.exp(-0.5 * ((t[a:b] - t[k]) / sig[k]) ** 2)
+        if ww.sum() < 1e-6:
+            Y[k] = X[k]; continue
+        dt = t[a:b] - t[k]
+        S0, S1, S2 = ww.sum(), (ww * dt).sum(), (ww * dt * dt).sum()
+        Sy, Sty = (ww[:, None] * X[a:b]).sum(0), (ww[:, None] * dt[:, None] * X[a:b]).sum(0)
+        det = S0 * S2 - S1 * S1
+        Y[k] = (Sy * S2 - Sty * S1) / det if det > 1e-9 * S0 * S0 else Sy / S0
+    return Y
+
+
+def smooth_poses(Hcan, status, far=None, hold_max=15, log=print, used=None):
     """返回 (新的 Hcan 列表, 统计 dict)。status: 0 锁定 / 1 插值 / 2 保持；far 大于 hold_max 的帧不动。"""
     n = len(Hcan)
     status = np.asarray(status)
@@ -54,6 +73,8 @@ def smooth_poses(Hcan, status, far=None, hold_max=15, log=print):
     P = _anchors(Hcan)
     usable = np.isfinite(P[:, 0]) & (status <= 1) & (far <= hold_max)
     w0 = np.where(status == 0, 1.0, 0.3) * usable
+    if used is not None:                       # 这一帧锁定时用上的判定点越少越不可信
+        w0 = w0 * np.clip(np.asarray(used, float) / 8.0, 0.1, 1.0) ** 2
     sc = np.linalg.norm(P[:, 2:4] - P[:, 0:2], axis=1) / 2.4          # 原片像素 / 规范单位
     to_out = OUT_UNIT / np.where(sc > 1e-6, sc, np.nan)
     Pn = P.copy()
@@ -79,20 +100,15 @@ def smooth_poses(Hcan, status, far=None, hold_max=15, log=print):
         v = median_filter(np.nan_to_num(v), size=15, mode='nearest')
         sig = np.clip(SIG_MAX / (1.0 + (v / V0) ** 2), SIG_MIN, SIG_MAX)
         sig_all.append(sig)
-        t = np.arange(len(seg), dtype=float)
-        Y = np.empty_like(X)
-        for k in range(len(seg)):
-            r = int(np.ceil(3 * sig[k]))
-            a, b = max(0, k - r), min(len(seg), k + r + 1)
-            ww = w[a:b] * np.exp(-0.5 * ((t[a:b] - t[k]) / sig[k]) ** 2)
-            if ww.sum() < 1e-6:
-                Y[k] = X[k]; continue
-            dt = t[a:b] - t[k]
-            # 加权局部线性拟合：y = c0 + c1·dt，取 c0
-            S0, S1, S2 = ww.sum(), (ww * dt).sum(), (ww * dt * dt).sum()
-            Sy, Sty = (ww[:, None] * X[a:b]).sum(0), (ww[:, None] * dt[:, None] * X[a:b]).sum(0)
-            det = S0 * S2 - S1 * S1
-            Y[k] = (Sy * S2 - Sty * S1) / det if det > 1e-9 * S0 * S0 else Sy / S0
+        # 稳健迭代：和平滑轨迹差得多的帧逐步降权（连续几帧一起错时，单靠中值去不掉）
+        Y = _fit(X, w, sig)
+        for _ in range(3):
+            r = np.max(np.linalg.norm((X - Y).reshape(-1, 4, 2), axis=2), axis=1) * to_out[seg]
+            r = np.nan_to_num(r, nan=99.0)
+            wr = w / (1.0 + (r / 2.0) ** 2)
+            wr[r > OUT_PX] = 0.0
+            Y = _fit(X, wr, sig)
+        stats['outliers'] += int((np.max(np.linalg.norm((X - Y).reshape(-1, 4, 2), axis=2), axis=1) * to_out[seg] > OUT_PX).sum())
         Pn[seg] = Y
         moved.append(np.max(np.linalg.norm((Y - X).reshape(-1, 4, 2), axis=2), axis=1) * to_out[seg])
         for k, i in enumerate(seg):
@@ -117,3 +133,92 @@ def apply_to_layer(Hcan_raw, Hcan_new, Hlayer):
         Gs, Gs2, Gl = np.linalg.inv(a), np.linalg.inv(b), np.linalg.inv(c)
         res[i] = np.linalg.inv(Gs2 @ np.linalg.inv(Gs) @ Gl)
     return res
+
+# ---------------------------------------------------------------- 用画面背景量出的相机运动做参照
+
+def camera_motion(video, Hcan, scale=0.5, log=print):
+    """从原片背景（机台侧面、墙，避开屏幕和按键圈）量每帧的相机运动（相似变换），累积成 C[i]：第 0 帧坐标 -> 第 i 帧坐标（原片像素）。
+    量不出来的帧当作没动，ok[i]=False。"""
+    cap = cv2.VideoCapture(video)
+    n = len(Hcan)
+    C = np.tile(np.eye(3), (n, 1, 1))
+    ok = np.zeros(n, bool)
+    prev, prev_pts = None, None
+    S = np.diag([scale, scale, 1.0]); Si = np.linalg.inv(S)
+    circ = np.float32([[np.cos(a) * 1.6, np.sin(a) * 1.6] for a in np.linspace(0, 2 * np.pi, 48, endpoint=False)])
+    last_mask_H = None
+    for i in range(n):
+        okf, fr = cap.read()
+        if not okf:
+            break
+        g = cv2.cvtColor(cv2.resize(fr, None, fx=scale, fy=scale, interpolation=cv2.INTER_AREA), cv2.COLOR_BGR2GRAY)
+        H = Hcan[i] if Hcan[i] is not None and np.all(np.isfinite(Hcan[i])) else last_mask_H
+        mask = np.full(g.shape, 255, np.uint8)
+        if H is not None:
+            last_mask_H = H
+            try:
+                poly = cv2.perspectiveTransform(circ[None], (S @ np.linalg.inv(H)).astype(np.float32))[0]
+                cv2.fillPoly(mask, [np.round(poly).astype(np.int32)], 0)   # 屏幕和按键圈里的内容自己会动，不能当背景
+            except Exception:
+                pass
+        if prev is not None and prev_pts is not None and len(prev_pts) >= 12:
+            nxt, st, _ = cv2.calcOpticalFlowPyrLK(prev, g, prev_pts, None, winSize=(21, 21), maxLevel=3)
+            good = st.ravel() == 1
+            if good.sum() >= 12:
+                M, inl = cv2.estimateAffinePartial2D(prev_pts[good], nxt[good], method=cv2.RANSAC, ransacReprojThreshold=1.5)
+                if M is not None and inl is not None and inl.sum() >= 10:
+                    step = Si @ np.vstack([M, [0, 0, 1]]) @ S
+                    C[i] = step @ C[i - 1]
+                    ok[i] = True
+                else:
+                    C[i] = C[i - 1]
+            else:
+                C[i] = C[i - 1]
+        elif i > 0:
+            C[i] = C[i - 1]
+        prev = g
+        prev_pts = cv2.goodFeaturesToTrack(g, 300, 0.01, 8, mask=mask)
+        if i % 1000 == 0:
+            log(f'camera motion {i}/{n}')
+    log(f'camera motion: measured on {ok.sum()}/{max(1, n - 1)} frame pairs')
+    return C, ok
+
+
+def smooth_with_camera(Hcan, status, far, C, cam_ok, hold_max=15, used=None, log=print, sigma=12.0):
+    """机台本身不动：把每帧位姿换到“扣掉相机运动”的坐标里（应当几乎不变），在那里做稳健平滑，再按相机运动放回去。
+    这样成品跟着相机的真实运动走（没有滞后），锁定逐帧的误差、连续几帧锁错都被压掉。"""
+    n = len(Hcan)
+    status = np.asarray(status); far = np.asarray(far)
+    P = _anchors(Hcan)
+    usable = np.isfinite(P[:, 0]) & (status <= 1) & (far <= hold_max)
+    w0 = np.where(status == 0, 1.0, 0.3) * usable
+    if used is not None:
+        w0 = w0 * np.clip(np.asarray(used, float) / 8.0, 0.1, 1.0) ** 2
+    Ci = np.linalg.inv(C)
+    Q = np.full_like(P, np.nan)                     # 扣掉相机运动后的锚点
+    for i in np.where(usable)[0]:
+        Q[i] = cv2.perspectiveTransform(P[i].reshape(1, 4, 2).astype(np.float64), Ci[i]).ravel()
+    sc = np.linalg.norm(P[:, 2:4] - P[:, 0:2], axis=1) / 2.4
+    to_out = OUT_UNIT / np.where(sc > 1e-6, sc, np.nan)
+    out = list(Hcan)
+    moved, nbad = [], 0
+    for seg in _segments(usable):
+        if len(seg) < 5:
+            continue
+        X = Q[seg]; w = w0[seg].copy()
+        sig = np.full(len(seg), sigma)
+        Y = _fit(X, w, sig)
+        for _ in range(4):
+            r = np.nan_to_num(np.max(np.linalg.norm((X - Y).reshape(-1, 4, 2), axis=2), axis=1) * to_out[seg], nan=99.0)
+            wr = w / (1.0 + (r / 1.5) ** 2)
+            wr[r > OUT_PX] = 0.0
+            Y = _fit(X, wr, sig)
+        r = np.nan_to_num(np.max(np.linalg.norm((X - Y).reshape(-1, 4, 2), axis=2), axis=1) * to_out[seg], nan=99.0)
+        nbad += int((r > OUT_PX).sum())
+        for k, i in enumerate(seg):
+            Yi = cv2.perspectiveTransform(Y[k].reshape(1, 4, 2).astype(np.float64), C[i])[0]
+            moved.append(np.max(np.linalg.norm(Yi - P[i].reshape(4, 2), axis=1)) * to_out[i])
+            out[i] = cv2.getPerspectiveTransform(np.float32(Yi), ANCH).astype(np.float64)
+    log(f'pose filter (camera-referenced): {int(usable.sum())} frames, frames disagreeing with camera motion {nbad}, '
+        f'change p95 {np.percentile(moved, 95) if moved else 0:.2f} px (720 view)')
+    return out

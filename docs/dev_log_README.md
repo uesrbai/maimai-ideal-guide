@@ -302,3 +302,8 @@ python stabilize.py sdr.mp4 lockS.npz out_stab [--mode smooth|tripod] [--sigma 0
 - `posefilter.py`：render3 读锁定位姿后自动滤波（`POSE_FILTER=0` 关）。日志里 `pose filter: … outliers replaced … change p95 …`。
 - 短边 < 700 的视频：预估和运行日志提示“多半是压缩过的副本，用原片”。
 
+## v26：以相机运动为参照的位姿滤波；数据包直传
+
+- 出片前：量原片背景的相机运动 → 位姿换到“扣掉相机运动”的坐标里稳健平滑 → 放回。`POSE_FILTER_CAM=0` / `POSE_FILTER=0` 关闭。
+- `maiig contrib-server`、`--upload`、`maiig config contrib-url`（见 docs/contrib_server.md）。
+

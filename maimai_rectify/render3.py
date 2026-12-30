@@ -260,7 +260,13 @@ def main():
         import posefilter                          # 机位不动时，去掉逐帧锁定误差造成的“不必要的回正”
         if posefilter.enabled():
             Hraw = list(Hcan)
-            Hcan, _ = posefilter.smooth_poses(Hcan, status, far, HOLD_MAX, log=lambda s: print(s, flush=True))
+            lg_ = lambda s: print(s, flush=True)
+            used_ = Lk['used'] if 'used' in Lk.files else None
+            if os.environ.get('POSE_FILTER_CAM', '1') != '0':      # 以画面背景量出的相机运动为参照（默认）
+                Ccam, cam_ok = posefilter.camera_motion(video, Hcan, log=lg_)
+                Hcan = posefilter.smooth_with_camera(Hcan, status, far, Ccam, cam_ok, HOLD_MAX, used=used_, log=lg_)
+            else:
+                Hcan, _ = posefilter.smooth_poses(Hcan, status, far, HOLD_MAX, log=lg_, used=used_)
             if Hcan_b is not None:
                 Hcan_b = posefilter.apply_to_layer(Hraw, Hcan, Hcan_b)
     A, W, Hh = view_matrix(VIEWS[view], W)
