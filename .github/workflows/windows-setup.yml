@@ -39,7 +39,11 @@ jobs:
             launcher/maiig_setup.py
       - name: 冒烟测试（只检查、不安装）
         shell: bash
-        run: echo "" | ./dist/maiig-setup.exe --check || true
+        run: |
+          out=$(echo "" | ./dist/maiig-setup.exe --check 2>&1 || true)
+          echo "$out"
+          echo "$out" | grep -q "Traceback\|Failed to execute" && { echo "安装程序崩溃"; exit 1; }
+          echo "$out" | grep -qi "check" || { echo "没有看到检查结果"; exit 1; }
       - name: 上传（未签名）
         id: up
         uses: actions/upload-artifact@v4

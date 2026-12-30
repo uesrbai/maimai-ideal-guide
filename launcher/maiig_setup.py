@@ -15,6 +15,20 @@
 """
 import os, platform, shutil, subprocess, sys
 
+# Windows 控制台默认不是 UTF-8（中文系统 GBK、英文系统 cp1252），打印 ✓ 等字符会崩：切到 UTF-8，实在打不出的字换成 ?
+if os.name == 'nt':
+    try:
+        import ctypes
+        ctypes.windll.kernel32.SetConsoleOutputCP(65001)
+        ctypes.windll.kernel32.SetConsoleCP(65001)
+    except Exception:
+        pass
+for _s in (sys.stdout, sys.stderr):
+    try:
+        _s.reconfigure(encoding='utf-8', errors='replace')
+    except Exception:
+        pass
+
 REPO_URL = 'https://github.com/uesrbai/maimai-ideal-guide'
 HOME = os.path.expanduser('~')
 BASE = os.path.join(HOME, '.maiig')
