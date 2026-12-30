@@ -16,6 +16,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 STATIC = os.path.join(HERE, 'web')
 VIDEO_EXT = ('.mov', '.mp4', '.m4v', '.qt', '.mkv', '.avi', '.webm')
+IMG_EXT = ('.png', '.jpg', '.jpeg', '.webp', '.bmp')
 MIME = {'.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8',
         '.svg': 'image/svg+xml', '.png': 'image/png', '.jpg': 'image/jpeg', '.json': 'application/json',
         '.mp4': 'video/mp4', '.zip': 'application/zip', '.txt': 'text/plain; charset=utf-8', '.csv': 'text/plain; charset=utf-8'}
@@ -26,6 +27,57 @@ def safe_name(stem):
 
 
 # ---------------------------------------------------------------- 任务
+
+def layout_from(data):
+    """网页“版式与蒙版”页的设置 -> 版式 dict：预设为底，叠加画布、主画面、焦点形状、区域外处理。"""
+    import compose as cp
+    L, _ = cp.load_layout(data.get('preset') or 'landscape_blur')
+    cv = data.get('canvas') or ''
+    if cv:
+        w, h = (int(x) for x in cv.split('x'))
+        L['canvas'] = {'width': w, 'height': h}
+        L['main']['fit'] = 'width' if h > w else 'height'
+    if data.get('main'):
+        L['main']['layer'] = data['main']
+    for k in ('x', 'y', 'scale'):                     # 画面中心和大小（拖动 / 滑块）
+        if (data.get('pos') or {}).get(k) is not None:
+            L['main'][k] = float(data['pos'][k])
+    bg = data.get('background') or {}
+    if bg.get('image'):
+        if not os.path.isfile(bg['image']):
+            raise FileNotFoundError(f'找不到背景图：{bg["image"]}')
+        L['background'] = dict(L['background'], type='image', image=bg['image'])
+    if data.get('shape'):
+        L['focus']['shape'] = data['shape']
+    o = L['focus']['outside']
+    for k in ('blur', 'dim', 'desaturate', 'tint_alpha'):
+        if (data.get('outside') or {}).get(k) is not None:
+            o[k] = float(data['outside'][k])
+    if (data.get('outside') or {}).get('tint'):
+        o['tint'] = data['outside']['tint']
+    if isinstance(data.get('components'), list):      # 组件素材：页面上编辑过就整体替换预设里的叠加层
+        ovs = []
+        for c in data['components']:
+            t = c.get('type')
+            if t not in ('pip', 'media', 'image', 'text', 'template'):
+                continue
+            if t in ('image', 'template') and not os.path.isfile(c.get('path') or ''):
+                raise FileNotFoundError(f'找不到图片：{c.get("path")}')
+            if t == 'media' and c.get('path') and not os.path.isfile(c['path']):
+                raise FileNotFoundError(f'找不到素材：{c["path"]}')
+            ov = {k: v for k, v in c.items() if k in ('type', 'layer', 'slot', 'path', 'text', 'color', 'stroke', 'shape', 'border',
+                                                     'border_color', 'frame', 'default', 'offset')}
+            for k in ('x', 'y', 'size', 'width', 'offset', 'border'):
+                if c.get(k) not in (None, ''):
+                    ov[k] = float(c[k])
+            if t == 'pip' and c.get('frame') and not os.path.isfile(c['frame']):
+                raise FileNotFoundError(f'找不到框图：{c["frame"]}')
+            ovs.append(ov)
+        L['overlays'] = ovs
+    elif data.get('pip') is False:
+        L['overlays'] = [ov for ov in L.get('overlays', []) if ov.get('type') != 'pip']
+    return L
+
 
 class Job:
     def __init__(self, jid, video, out, modes, backend, song, force):
@@ -41,12 +93,13 @@ class Job:
         self.marker = None
         self.cancel = threading.Event()
         self.lock = threading.Lock()
+        self.comp = dict(state='', msg='', file='')   # 版式合成（网页“版式与蒙版”页）：'' / running / done / failed
 
     def summary(self):
         done = sum(1 for s in self.steps.values() if s['state'] in ('done', 'skip', 'fallback'))
         return dict(id=self.id, video=os.path.basename(self.video), video_path=self.video, out=self.out, state=self.state,
                     modes=self.modes, backend=self.backend, total=self.total, steps_done=done, steps_all=len(self.steps),
-                    created=self.created, started=self.started, ended=self.ended)
+                    created=self.created, started=self.started, ended=self.ended, comp=self.comp)
 
 
 class Manager:
@@ -297,6 +350,17 @@ class Handler(BaseHTTPRequestHandler):
             if not p.startswith(STATIC):
                 return self._err(403, '不允许')
             return self._file(p)
+        if path == '/api/layouts':
+            import compose as cp
+            return self._send(200, dict(slots=cp.SLOTS, presets=[dict(key=k, title=cp.preset_title(k), desc=cp.preset_desc(k),
+                                                                       layout=cp.load_layout(k)[0]) for k in cp.presets()]))
+        m = re.match(r'^/api/jobs/([^/]+)/layers$', path)
+        if m:
+            j = self._job(m.group(1))
+            if not j:
+                return self._err(404, '没有这个任务')
+            import compose as cp
+            return self._send(200, dict(layers=cp.available_layers(j.out)))
         if path == '/api/info':
             return self._send(200, self.app.info())
         if path == '/api/jobs':
@@ -327,11 +391,46 @@ class Handler(BaseHTTPRequestHandler):
                 return self._err(403, '不允许')
             return self._file(p)
         if path == '/api/browse':
-            return self._browse(q.get('dir', [''])[0])
+            return self._browse(q.get('dir', [''])[0], q.get('kind', [''])[0])
         m = re.match(r'^/mark/([^/]+)/(.*)$', path)
         if m:
             return self._mark_get(m.group(1), m.group(2))
         return self._err(404, '没有这个页面')
+
+    def _layout(self, j, act, data):
+        """版式与蒙版：预设 + 页面上的改动 -> 预览一帧（同步）或合成整段（后台）。"""
+        import compose as cp
+        try:
+            L = layout_from(data)
+        except Exception as e:
+            return self._err(400, str(e))
+        media = {k: v for k, v in (data.get('media') or {}).items() if v}
+        for v in media.values():
+            if not os.path.isfile(v):
+                return self._err(400, f'找不到素材文件：{v}')
+        if act == 'preview':
+            try:
+                key = data.get('tag') or 'web'
+                p = cp.preview(j.out, L, data.get('frame'), os.path.join(j.out, 'compose', f'preview_{key}.png'),
+                               log=j.log.append, media=media)
+            except Exception as e:
+                return self._err(400, str(e))
+            return self._send(200, dict(ok=True, file=os.path.relpath(p, j.out), t=time.time()))
+        if j.comp.get('state') == 'running':
+            return self._err(409, '正在合成')
+        j.comp = dict(state='running', msg='', file='')
+
+        def run():
+            try:
+                os.makedirs(os.path.join(j.out, 'compose'), exist_ok=True)
+                json.dump(L, open(os.path.join(j.out, 'compose', 'web_layout.json'), 'w', encoding='utf-8'), ensure_ascii=False, indent=1)
+                p = cp.compose(j.out, L, log=lambda s: (j.log.append(s), j.comp.__setitem__('msg', s)), media=media)
+                j.comp = dict(state='done', msg='', file=os.path.relpath(p, j.out))
+                j.results = outputs_of(j.out)
+            except Exception as e:
+                j.comp = dict(state='failed', msg=str(e), file='')
+        threading.Thread(target=run, daemon=True).start()
+        return self._send(200, dict(ok=True))
 
     def do_POST(self):
         u = urllib.parse.urlparse(self.path)
@@ -367,6 +466,12 @@ class Handler(BaseHTTPRequestHandler):
             except ValueError as e:
                 return self._err(409, str(e))
             return self._send(200, j.summary())
+        m = re.match(r'^/api/jobs/([^/]+)/layout/(preview|compose)$', path)
+        if m:
+            j = self._job(m.group(1))
+            if not j:
+                return self._err(404, '没有这个任务')
+            return self._layout(j, m.group(2), data)
         m = re.match(r'^/api/jobs/([^/]+)/(stop|restart|open|pack|contribute)$', path)
         if m:
             j = self._job(m.group(1))
@@ -416,7 +521,7 @@ class Handler(BaseHTTPRequestHandler):
         return self._err(404, '没有这个接口')
 
     # ---- 具体功能
-    def _browse(self, d):
+    def _browse(self, d, kind=''):
         if not self.app.local_only and not self.app.token:
             return self._err(403, '不允许')
         d = os.path.abspath(os.path.expanduser(d or self.app.mgr.out_base))
@@ -429,7 +534,7 @@ class Handler(BaseHTTPRequestHandler):
                     continue
                 if e.is_dir():
                     dirs.append(e.name)
-                elif e.name.lower().endswith(VIDEO_EXT):
+                elif e.name.lower().endswith(VIDEO_EXT + (IMG_EXT if kind == 'media' else ())):
                     files.append(dict(name=e.name, size=e.stat().st_size))
         except PermissionError:
             return self._err(403, '没有权限读这个文件夹')
@@ -443,8 +548,8 @@ class Handler(BaseHTTPRequestHandler):
     def _upload(self, name):
         """浏览器上传视频（远程用时）：请求体就是文件内容，边收边写。"""
         name = safe_name(os.path.basename(name))
-        if not name.lower().endswith(VIDEO_EXT):
-            return self._err(400, '只能上传视频文件')
+        if not name.lower().endswith(VIDEO_EXT + IMG_EXT):
+            return self._err(400, '只能上传视频或图片')
         n = int(self.headers.get('Content-Length', 0) or 0)
         if n <= 0:
             return self._err(400, '空文件')

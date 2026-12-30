@@ -124,7 +124,19 @@ class MaiigApp(App):
     TITLE = 'maiig'
     ENABLE_COMMAND_PALETTE = False
     SUB_TITLE = tr('舞萌DX录像防抖 / 正视角还原')
+    def notify(self, message, *, title='', severity='information', timeout=None, markup=True):
+        """提示不挡操作：同时写进状态栏；提示框窄、靠右上，错误也几秒后自己消失（点一下也能关）。"""
+        try:
+            self.query_one('#status', Static).update(str(message))
+        except Exception:
+            pass
+        if timeout is None:
+            timeout = 6 if severity == 'error' else 4
+        return super().notify(message, title=title, severity=severity, timeout=timeout, markup=markup)
+
     CSS = """
+    ToastRack { margin-bottom: 1; }
+    Toast { width: 48; max-width: 40%; }
     #menu { width: 22; border: round $primary; }
     #main { padding: 0 1; }
     .row { height: auto; margin: 0 0 1 0; scrollbar-size-horizontal: 1; }
@@ -212,8 +224,9 @@ class MaiigApp(App):
                     with VerticalScroll():
                         with HorizontalScroll(classes='row'):
                             yield Label(tr('版式'), classes='wide')
-                            yield Select([(n, n) for n in cp.presets()] + [(tr('自定义 JSON 文件'), '__file__')],
+                            yield Select([(cp.preset_title(n), n) for n in cp.presets()] + [(tr('自定义 JSON 文件'), '__file__')],
                                          value='chart_landscape', allow_blank=False, id='lay-preset')
+                            yield Static(cp.preset_desc('chart_landscape'), id='lay-preset-desc', classes='hint')
                             yield Input(placeholder=tr('自定义版式 JSON 路径（选“自定义 JSON 文件”时用）'), id='lay-file')
                         with HorizontalScroll(classes='row'):
                             yield Label(tr('画布'), classes='wide')
@@ -724,6 +737,11 @@ class MaiigApp(App):
     # ------------------------------------------------------------ 版式页
     def clog(self, s):
         self.query_one('#compose-log', RichLog).write(s)
+
+    @on(Select.Changed, '#lay-preset')
+    def lay_preset_changed(self, ev):
+        v = ev.value if isinstance(ev.value, str) else ''
+        self.query_one('#lay-preset-desc', Static).update(cp.preset_desc(v) if v != '__file__' else '')
 
     @on(Button.Pressed, '#lay-preview')
     def lay_preview(self):

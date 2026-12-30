@@ -285,3 +285,9 @@ python stabilize.py sdr.mp4 lockS.npz out_stab [--mode smooth|tripod] [--sigma 0
 - 新增 `maimai_rectify/i18n.py`、`maimai_rectify/tui_i18n.py`、`maimai_rectify/web/i18n.js`；安装脚本和三个启动脚本都按语言显示。
 - 加新界面文字时：网页加到 `web/i18n.js` 三种语言；终端界面写中文、外面包 `tr()`，在 `tui_i18n.py` 补日 / 英。
 
+## v23：版式与蒙版（网页版）、不压暗
+
+- 网页“版式与蒙版”页：预设（中文名 + 示意图）、画布、画面中心（拖动）、蒙版、套图、组件（画中画 / 谱面视频 / 图片 / 文字）、预览一帧、合成整段。
+- 接口：`GET /api/layouts`；`POST /api/jobs/<id>/layout/preview`、`/layout/compose`（版式 = 预设 + 页面改动，见 `web.layout_from`）。
+- `compose.py` 新组件 `text`、`template`；`render3.py` 不压暗、纯屏幕版缺口模糊延伸。
+

@@ -100,6 +100,43 @@ def deep_merge(base, over):
     return out
 
 
+# 预设的显示名称和一句话说明：中文 / 日本語 / English
+PRESET_INFO = {
+    'landscape_blur': (('横屏 · 模糊背景', '横 · ぼかし背景', 'Landscape · blurred background'),
+                       ('16:9 画布，主画面居中，两侧是放大模糊的同一画面（不压暗）', '16:9。メイン画面を中央に、左右は同じ映像を拡大ぼかし（暗くしない）',
+                        '16:9; main picture centred, sides filled with the same picture enlarged and blurred (not darkened)')),
+    'portrait_blur': (('竖屏 · 模糊背景', '縦 · ぼかし背景', 'Portrait · blurred background'),
+                      ('9:16 画布（手机竖屏），上下用放大模糊的同一画面填满', '9:16（スマホ縦）。上下は同じ映像を拡大ぼかし', '9:16 for phones; top and bottom filled with the blurred picture')),
+    'screen_pip': (('横屏 · 屏幕画中画', '横 · 画面ワイプ', 'Landscape · screen picture-in-picture'),
+                   ('横屏模糊背景，左上角加一个圆形的纯屏幕小窗', '横のぼかし背景に、左上へ円形の画面のみワイプ', 'Landscape blur with a round screen-only window at the top left')),
+    'chart_landscape': (('横屏 · 谱面视频', '横 · 譜面動画', 'Landscape · chart video'),
+                        ('横屏，左侧放外部谱面示意视频（按音频自动对齐），右侧可放曲绘 / 成绩图', '横。左に外部の譜面動画（音声で自動同期）、右に曲絵や成績画像',
+                         'Landscape; external chart video on the left (synced by audio), jacket or score image on the right')),
+    'chart_portrait': (('竖屏 · 谱面视频', '縦 · 譜面動画', 'Portrait · chart video'),
+                       ('竖屏，顶部两侧放谱面视频和素材', '縦。上部の左右に譜面動画と素材', 'Portrait; chart video and media at the top')),
+    'clean': (('干净排版', 'シンプル', 'Clean'),
+              ('只排版，纯色背景，不加模糊和蒙版效果', 'レイアウトのみ。単色背景、ぼかしやマスクなし', 'Layout only: plain background, no blur or mask effects')),
+}
+
+
+def _li():
+    try:
+        import i18n
+        return {'zh': 0, 'ja': 1, 'en': 2}.get(i18n.get_lang(), 0)
+    except Exception:
+        return 0
+
+
+def preset_title(key):
+    v = PRESET_INFO.get(key)
+    return v[0][_li()] if v else key
+
+
+def preset_desc(key):
+    v = PRESET_INFO.get(key)
+    return v[1][_li()] if v else ''
+
+
 def presets():
     if not os.path.isdir(LAYOUT_DIR):
         return []
@@ -315,6 +352,46 @@ class MediaVideo:
         return self.last, max(0.0, fade)
 
 
+FONT_CANDIDATES = [
+    'C:/Windows/Fonts/msyh.ttc', 'C:/Windows/Fonts/msyhbd.ttc', 'C:/Windows/Fonts/YuGothM.ttc', 'C:/Windows/Fonts/meiryo.ttc',
+    '/System/Library/Fonts/PingFang.ttc', '/System/Library/Fonts/Hiragino Sans GB.ttc', '/System/Library/Fonts/ヒラギノ角ゴシック W4.ttc',
+    '/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc', '/usr/share/fonts/noto-cjk/NotoSansCJK-Regular.ttc',
+    '/usr/share/fonts/truetype/wqy/wqy-zenhei.ttc', '/usr/share/fonts/truetype/wqy/wqy-microhei.ttc',
+]
+
+
+def render_text(text, height_px, color='#ffffff', stroke='#000000', font=None):
+    """文字组件：渲染成带透明的 RGBA（中文 / 日文要系统里有 CJK 字体；找不到就用 Pillow 自带字体）。"""
+    from PIL import Image, ImageDraw, ImageFont
+    size = max(8, int(height_px))
+    f = None
+    for path in ([font] if font else []) + FONT_CANDIDATES:
+        if path and os.path.exists(path):
+            try:
+                f = ImageFont.truetype(path, size); break
+            except Exception:
+                pass
+    if f is None:
+        try:
+            f = ImageFont.load_default(size)
+        except TypeError:
+            f = ImageFont.load_default()
+    sw = max(1, size // 14) if stroke else 0
+    lines = str(text).split('\n')
+    d0 = ImageDraw.Draw(Image.new('RGBA', (1, 1)))
+    boxes = [d0.textbbox((0, 0), ln or ' ', font=f, stroke_width=sw) for ln in lines]
+    w = max(b[2] - b[0] for b in boxes) + 2 * sw + 4
+    lh = int(size * 1.25)
+    im = Image.new('RGBA', (w, lh * len(lines) + 2 * sw + 4), (0, 0, 0, 0))
+    d = ImageDraw.Draw(im)
+    rgb = tuple(int(color.lstrip('#')[i:i + 2], 16) for i in (0, 2, 4))
+    srgb = tuple(int(stroke.lstrip('#')[i:i + 2], 16) for i in (0, 2, 4)) if stroke else None
+    for k, ln in enumerate(lines):
+        d.text((sw + 2 - boxes[k][0], sw + 2 + k * lh), ln, font=f, fill=rgb + (255,), stroke_width=sw, stroke_fill=srgb)
+    a = np.array(im)
+    return np.dstack([a[..., 2], a[..., 1], a[..., 0], a[..., 3]])     # RGBA -> BGRA
+
+
 def contain(img, W, H, bg=(0, 0, 0)):
     h, w = img.shape[:2]
     s = min(W / w, H / h)
@@ -401,15 +478,28 @@ class Composer:
                 continue
             expanded.append(dict(ov, path=path, **g))
         self.overlays = []
+        # 套图框先画（在主画面之上、其他组件之下），文字、贴图、画中画都在它上面
+        expanded = [ov for ov in expanded if ov.get('type') == 'template'] + [ov for ov in expanded if ov.get('type') != 'template']
         for ov in expanded:
             if ov.get('type') == 'media':
                 self.overlays.append(self._media(ov, base_dir, out_dir, log))
                 continue
-            if ov.get('type') == 'image':
-                im = load_rgba(resolve(ov['path'], base_dir))
-                w = int(round(ov.get('width', 0.2) * self.W))
-                h = int(round(im.shape[0] * w / im.shape[1]))
-                im = cv2.resize(im, (w, h), interpolation=cv2.INTER_AREA)
+            if ov.get('type') in ('image', 'text', 'template'):
+                if ov['type'] == 'text':
+                    if not str(ov.get('text', '')).strip():
+                        continue
+                    im = render_text(ov['text'], ov.get('size', 0.05) * self.H, ov.get('color', '#ffffff'),
+                                     ov.get('stroke', '#000000'), ov.get('font'))
+                    w, h = im.shape[1], im.shape[0]
+                elif ov['type'] == 'template':          # 套图：整张画布大小的框图（带透明），盖在最上面
+                    im = cv2.resize(load_rgba(resolve(ov['path'], base_dir)), (self.W, self.H), interpolation=cv2.INTER_AREA)
+                    w, h = self.W, self.H
+                    ov = dict(ov, x=0.5, y=0.5)
+                else:
+                    im = load_rgba(resolve(ov['path'], base_dir))
+                    w = int(round(ov.get('width', 0.2) * self.W))
+                    h = int(round(im.shape[0] * w / im.shape[1]))
+                    im = cv2.resize(im, (w, h), interpolation=cv2.INTER_AREA)
                 self.overlays.append(dict(kind='image', rgb=im[..., :3].astype(np.float32),
                                           a=im[..., 3].astype(np.float32) / 255,
                                           x0=int(ov['x'] * self.W - w / 2), y0=int(ov['y'] * self.H - h / 2)))
@@ -536,7 +626,7 @@ class Composer:
         f = max(1, int(sigma / 4))                       # 直接在缩小的图上铺满、模糊，再放大
         small = cover_resize(cv2.resize(M, (max(2, self.mw // f), max(2, self.mh // f)), interpolation=cv2.INTER_AREA),
                              max(2, self.W // f), max(2, self.H // f))
-        small = cv2.GaussianBlur(small, (0, 0), max(0.5, sigma / f)) * float(b.get('dim', 0.55))
+        small = cv2.GaussianBlur(small, (0, 0), max(0.5, sigma / f)) * float(b.get('dim', 1.0))
         return cv2.resize(small, (self.W, self.H), interpolation=cv2.INTER_LINEAR)
 
     def __call__(self, frames, t=0.0):

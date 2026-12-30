@@ -133,10 +133,10 @@ async function start() {
 // ---------------------------------------------------------------- 选文件（服务器这台电脑上）
 const sep = (d) => (d.includes('\\') && !d.includes('/') ? '\\' : '/');
 const join = (d, n) => d + (d.endsWith('/') || d.endsWith('\\') ? '' : sep(d)) + n;
-async function openPicker(cb, dir) {
+async function openPicker(cb, dir, kind) {
   const dlg = $('#picker');
   try {
-    const d = await api('api/browse?dir=' + encodeURIComponent(dir || (form.video ? form.video.replace(/[\\/][^\\/]*$/, '') : (INFO && INFO.home) || '')));
+    const d = await api('api/browse?dir=' + encodeURIComponent(dir || (form.video ? form.video.replace(/[\\/][^\\/]*$/, '') : (INFO && INFO.home) || '')) + (kind ? '&kind=' + kind : ''));
     $('#picker-title').textContent = T('pick_title'); dlg.querySelector('[data-close]').textContent = T('close');
     $('#picker-path').textContent = d.dir;
     const items = [];
@@ -145,7 +145,7 @@ async function openPicker(cb, dir) {
     d.dirs.forEach((n) => items.push(`<button data-dir="${esc(join(d.dir, n))}">📁 ${esc(n)}</button>`));
     d.files.forEach((f) => items.push(`<button data-file="${esc(join(d.dir, f.name))}">🎞 ${esc(f.name)} <span class="sub">${fmtSize(f.size)}</span></button>`));
     $('#picker-list').innerHTML = items.join('') || `<div class="empty">${esc(T('no_video_here'))}</div>`;
-    $('#picker-list').onclick = (e) => { const b = e.target.closest('button'); if (!b) return; if (b.dataset.dir) openPicker(cb, b.dataset.dir); else { dlg.close(); cb(b.dataset.file); } };
+    $('#picker-list').onclick = (e) => { const b = e.target.closest('button'); if (!b) return; if (b.dataset.dir) openPicker(cb, b.dataset.dir, kind); else { dlg.close(); cb(b.dataset.file); } };
     dlg.querySelector('[data-close]').onclick = () => dlg.close();
     if (!dlg.open) dlg.showModal();
   } catch (e) { toast(e.message); }
@@ -254,9 +254,234 @@ async function viewMarker() {
     <div class="panel"><div class="panel-b"><p style="margin-top:0">${esc(T('marker_intro'))}</p></div>
     <div class="list">${js.length ? js.map((j) => `<div class="it"><div class="nm">${esc(j.video || j.id)}<div class="sub">${esc((S[j.state] || [j.state])[0])}</div></div><a class="btn btn-p" href="mark/${encodeURIComponent(j.id)}/" target="_blank" rel="noopener">${esc(T('open_marker'))}</a></div>`).join('') : `<div class="empty">${esc(T('marker_empty'))}</div>`}</div></div></div>`;
 }
-function viewLayout() {
-  main.innerHTML = `<div class="wrap"><div class="head"><h1>${esc(T('nav_layout'))}</h1></div><div class="panel empty"><b>${esc(T('layout_todo'))}</b><div>${esc(T('layout_todo_sub'))}</div></div></div>`;
+// 版式示意图：按版式画画布、主画面、焦点（蒙版）和组件；主画面可以拖动
+function layoutSVG(L, comps, slots) {
+  const W = L.canvas.width, H = L.canvas.height, k = 300 / Math.max(W, H), w = W * k, h = H * k;
+  const m = L.main, sc = m.scale ?? 1;
+  const ar = m.layer === 'stab' ? 9 / 16 : 1;                 // 主画面宽高比（示意）
+  let mh = (m.fit === 'width' ? w / ar : h) * sc, mw = mh * ar;
+  if (m.fit === 'width') { mw = w * sc; mh = mw / ar; }
+  const cx = (m.x ?? 0.5) * w, cy = (m.y ?? 0.5) * h, r = Math.min(mw, mh) * 0.36;
+  const shape = (L.focus || {}).shape || 'circle';
+  let focus = '';
+  if (shape === 'circle') focus = `<circle cx="${cx}" cy="${cy}" r="${r}" fill="#fff3bf" stroke="#f59f00" stroke-width="1.5"/>`;
+  else if (shape === 'ellipse') focus = `<ellipse cx="${cx}" cy="${cy}" rx="${r * 1.25}" ry="${r}" fill="#fff3bf" stroke="#f59f00" stroke-width="1.5"/>`;
+  else if (shape === 'roundrect') focus = `<rect x="${cx - r * 1.1}" y="${cy - r}" width="${r * 2.2}" height="${r * 2}" rx="${r * 0.3}" fill="#fff3bf" stroke="#f59f00" stroke-width="1.5"/>`;
+  const orient = W >= H ? 'landscape' : 'portrait';
+  const ovs = (comps || []).map((o, n) => {
+    const g = compGeo(o, orient, slots);
+    const x = g.x * w, y = g.y * h, s = g.size * h;
+    const lab = `<text x="${x}" y="${y + 4}" font-size="11" text-anchor="middle" fill="#495057">${n + 1}</text>`;
+    if (o.type === 'pip') return `<circle cx="${x}" cy="${y}" r="${s / 2}" fill="#e7f5ff" stroke="#1c7ed6" stroke-width="1.2"/>` + lab;
+    if (o.type === 'media') return `<rect x="${x - s * 0.8}" y="${y - s / 2}" width="${s * 1.6}" height="${s}" rx="3" fill="#f3f0ff" stroke="#7048e8" stroke-width="1.2"/>` + lab;
+    if (o.type === 'image') return `<rect x="${x - g.width * w / 2}" y="${y - g.width * w * 0.3}" width="${g.width * w}" height="${g.width * w * 0.6}" rx="2" fill="#fff0f6" stroke="#d6336c"/>` + lab;
+    if (o.type === 'text') return `<text x="${x}" y="${y + s * 0.35}" font-size="${Math.max(8, s)}" text-anchor="middle" fill="${esc(o.color || '#fff')}" stroke="#000" stroke-width=".6">${esc((o.text || '').slice(0, 14) || 'Aa')}</text>`;
+    if (o.type === 'template') return `<rect x="2" y="2" width="${w - 4}" height="${h - 4}" fill="none" stroke="#e8590c" stroke-width="3" stroke-dasharray="6 4"/>`;
+    return '';
+  }).join('');
+  const bgt = (L.background || {}).type;
+  const bg = bgt === 'color' ? (L.background.color || '#222') : bgt === 'image' ? '#d0bfff' : '#adb5bd';
+  return `<svg viewBox="0 0 ${w} ${h}" width="${w}" height="${h}" data-w="${w}" data-h="${h}" style="max-width:100%;height:auto;touch-action:none;cursor:move">
+    <rect width="${w}" height="${h}" fill="${bg}"/>
+    <rect class="mainbox" x="${cx - mw / 2}" y="${cy - mh / 2}" width="${mw}" height="${mh}" fill="#ced4da" stroke="#868e96" stroke-dasharray="3 3" style="cursor:move"/>${focus}
+    <circle cx="${cx}" cy="${cy}" r="3" fill="#e8590c"/>${ovs}</svg>`;
 }
+function compGeo(o, orient, slots) {
+  const sl = (slots && slots[orient] && slots[orient][o.slot || 'left']) || [0.15, 0.3, 0.35];
+  return { x: o.x ?? (o.type === 'media' ? sl[0] : 0.85), y: o.y ?? (o.type === 'media' ? sl[1] : 0.2),
+           size: o.size ?? (o.type === 'media' ? sl[2] : o.type === 'text' ? 0.06 : 0.3), width: o.width ?? 0.2 };
+}
+
+const lay = { job: '', preset: 'landscape_blur', canvas: '1920x1080', main: '', shape: '',
+  pos: { x: 0.5, y: 0.5, scale: 1 }, background: { image: '' },
+  outside: { blur: 0.012, dim: 1.0, desaturate: 0, tint: '#000000', tint_alpha: 0 }, comps: null, frame: '' };
+async function viewLayout() {
+  main.innerHTML = `<div class="wrap"><div class="empty">${esc(T('loading'))}</div></div>`;
+  let presets = [], slots = {}, jobs = [];
+  try { const [a, b] = await Promise.all([api('api/layouts'), api('api/jobs')]); presets = a.presets; slots = a.slots; jobs = b; } catch (e) { return toast(e.message); }
+  jobs = jobs.filter((j) => ['stab', 'cabinet', 'screen'].some((m) => (j.modes || []).includes(m)) && j.state === 'done');
+  if (!lay.job && jobs.length) lay.job = jobs[0].id;
+  const P = () => presets.find((p) => p.key === lay.preset) || presets[0];
+  const seedComps = () => { lay.comps = JSON.parse(JSON.stringify(P().layout.overlays || [])); };
+  if (!lay.comps) seedComps();
+  const sel = (id, opts, v, cls = '') => `<select id="${id}" class="${cls}">${opts.map(([k, n]) => `<option value="${esc(k)}" ${k === v ? 'selected' : ''}>${esc(n)}</option>`).join('')}</select>`;
+  const range = (id, lab, min, max, step, v) => `<label>${esc(lab)} <output id="${id}-v"></output><input type="range" id="${id}" min="${min}" max="${max}" step="${step}" value="${v}"></label>`;
+  main.innerHTML = `<div class="wrap">
+  <div class="head"><h1>${esc(T('nav_layout'))}</h1></div>
+  ${jobs.length ? '' : `<div class="panel empty"><b>${esc(T('lay_nojob'))}</b></div>`}
+  <div class="row">
+    <div class="grow panel"><div class="panel-b" style="display:flex;flex-direction:column;gap:20px">
+      <section><h2>${esc(T('lay_job'))}</h2><div style="margin-top:8px">${sel('l-job', jobs.map((j) => [j.id, j.video || j.id]), lay.job, 'inp')}</div></section>
+      <section><h2>${esc(T('lay_preset'))}</h2><div class="sub">${esc(T('lay_preset_sub'))}</div>
+        <div class="cards" id="l-presets" style="margin-top:8px"></div></section>
+      <section><h2>${esc(T('lay_frame_h'))}</h2><div class="sub">${esc(T('lay_drag'))}</div>
+        <div class="form-grid" style="margin-top:8px">
+          <label>${esc(T('lay_canvas'))}${sel('l-canvas', [['1920x1080', T('lay_land')], ['1080x1920', T('lay_port')], ['1080x1080', T('lay_sq')], ['3840x2160', T('lay_land4k')], ['', T('lay_follow')]], lay.canvas)}</label>
+          <label>${esc(T('lay_main'))}${sel('l-main', [['', T('lay_follow')], ['cabinet', T('m_cabinet')], ['stab', T('m_stab')], ['screen', T('m_screen')]], lay.main)}</label>
+          ${range('p-x', T('lay_px'), 0.1, 0.9, 0.005, lay.pos.x)}${range('p-y', T('lay_py'), 0.1, 0.9, 0.005, lay.pos.y)}${range('p-s', T('lay_ps'), 0.5, 1.6, 0.01, lay.pos.scale)}
+        </div><button class="btn" id="p-reset" style="margin-top:8px">${esc(T('lay_center'))}</button></section>
+      <section><h2>${esc(T('lay_mask_h'))}</h2><div class="sub">${esc(T('lay_hint_dim'))}</div>
+        <div class="form-grid" style="margin-top:8px">
+          <label>${esc(T('lay_shape'))}${sel('l-shape', [['', T('lay_follow')], ['circle', T('sh_circle')], ['ellipse', T('sh_ellipse')], ['roundrect', T('sh_roundrect')], ['none', T('sh_none')]], lay.shape)}</label>
+          ${range('o-blur', T('lay_oblur'), 0, 0.04, 0.002, lay.outside.blur)}${range('o-dim', T('lay_odim'), 0.3, 1, 0.05, lay.outside.dim)}
+          ${range('o-desat', T('lay_odesat'), 0, 1, 0.05, lay.outside.desaturate)}
+          <label>${esc(T('lay_tint'))}<input type="color" id="o-tint" value="${lay.outside.tint}"></label>${range('o-tinta', T('lay_tinta'), 0, 0.8, 0.05, lay.outside.tint_alpha)}
+        </div></section>
+      <section><h2>${esc(T('lay_set_h'))}</h2><div class="sub">${esc(T('lay_set_sub'))}</div>
+        <label class="sub" style="display:block;margin-top:8px">${esc(T('lay_bgimg'))}</label>
+        <div class="field"><input type="text" id="l-bg" placeholder="${esc(T('lay_path_ph'))}" value="${esc(lay.background.image)}"><button class="btn" id="l-bg-b">${esc(T('pick_here'))}</button><label class="btn">${esc(T('upload'))}<input type="file" id="l-bg-u" accept="image/*" hidden></label></div>
+        <div style="display:flex;flex-wrap:wrap;gap:8px;margin-top:10px"><button class="btn" data-add="template">+ ${esc(T('c_template'))}</button></div>
+      </section>
+      <section><h2>${esc(T('lay_comp_h'))}</h2><div class="sub">${esc(T('lay_comp_sub'))}</div>
+        <div style="display:flex;flex-wrap:wrap;gap:8px;margin-top:8px">
+          ${['pip', 'media', 'image', 'text'].map((t) => `<button class="btn" data-add="${t}">+ ${esc(T('c_' + t))}</button>`).join('')}
+          <button class="btn" id="c-reset">${esc(T('c_reset'))}</button></div>
+        <div id="l-comps" class="comps"></div>
+      </section>
+    </div></div>
+    <div class="side-col panel" style="align-self:flex-start;position:sticky;top:12px">
+      <div class="panel-h"><h2>${esc(T('lay_preview'))}</h2></div>
+      <div class="panel-b">
+        <div id="l-diag" class="pv"></div>
+        <div id="l-pv" style="margin-top:8px"></div>
+        <label class="sub" style="display:flex;align-items:center;gap:8px;margin-top:8px">${esc(T('lay_frame'))}<input type="number" id="l-frame" min="0" step="1" style="width:90px" value="${esc(lay.frame)}"></label>
+        <div style="display:flex;flex-wrap:wrap;gap:8px;margin-top:10px">
+          <button class="btn" id="l-preview" ${jobs.length ? '' : 'disabled'}>${esc(T('lay_preview'))}</button>
+          <button class="btn btn-p" id="l-compose" ${jobs.length ? '' : 'disabled'}>${esc(T('lay_compose'))}</button></div>
+        <div class="sub" id="l-msg" style="margin-top:8px"></div>
+      </div>
+    </div>
+  </div></div>`;
+
+  const cur = () => {   // 页面上的设置 -> 版式（示意图用）
+    const L = JSON.parse(JSON.stringify(P().layout));
+    if (lay.canvas) { const [w, h] = lay.canvas.split('x').map(Number); L.canvas = { width: w, height: h }; L.main.fit = h > w ? 'width' : 'height'; }
+    if (lay.main) L.main.layer = lay.main;
+    Object.assign(L.main, { x: lay.pos.x, y: lay.pos.y, scale: lay.pos.scale });
+    if (lay.shape) L.focus.shape = lay.shape;
+    if (lay.background.image) L.background = { type: 'image' };
+    return L;
+  };
+  const diag = () => { $('#l-diag').innerHTML = layoutSVG(cur(), lay.comps, slots); };
+  const drawPresets = () => {
+    $('#l-presets').innerHTML = presets.map((p) => `<button class="card lay-card ${p.key === lay.preset ? 'on' : ''}" data-k="${esc(p.key)}" aria-pressed="${p.key === lay.preset}">
+      <div class="thumb">${layoutSVG(p.layout, p.layout.overlays, slots).replace('width="300"', 'width="150"').replace(/height="(\d+(\.\d+)?)"/, (a, v) => `height="${v / 2}"`)}</div><b>${esc(p.title)}</b><span class="sub">${esc(p.desc)}</span></button>`).join('');
+    diag();
+  };
+  const fmt = { blur: (v) => v.toFixed(3), pct: (v) => Math.round(v * 100) + '%', pos: (v) => Math.round(v * 100) + '%', sc: (v) => v.toFixed(2) + '×' };
+  const outs = () => {
+    for (const [id, obj, k, f] of [['o-blur', lay.outside, 'blur', fmt.blur], ['o-dim', lay.outside, 'dim', fmt.pct], ['o-desat', lay.outside, 'desaturate', fmt.pct],
+      ['o-tinta', lay.outside, 'tint_alpha', fmt.pct], ['p-x', lay.pos, 'x', fmt.pos], ['p-y', lay.pos, 'y', fmt.pos], ['p-s', lay.pos, 'scale', fmt.sc]]) {
+      obj[k] = +$('#' + id).value; $('#' + id + '-v').textContent = f(obj[k]);
+    }
+    diag();
+  };
+  const setRange = (id, v) => { $('#' + id).value = v; };
+
+  // ---- 组件列表
+  const orient = () => (cur().canvas.width >= cur().canvas.height ? 'landscape' : 'portrait');
+  const drawComps = () => {
+    const box = $('#l-comps');
+    if (!lay.comps.length) { box.innerHTML = `<div class="sub" style="padding:8px 0">${esc(T('c_none'))}</div>`; diag(); return; }
+    box.innerHTML = lay.comps.map((c, n) => {
+      const g = compGeo(c, orient(), slots);
+      const head = `<div class="comp-h"><b>${n + 1}. ${esc(T('c_' + c.type))}</b><button class="btn btn-danger btn-s" data-del="${n}">${esc(T('c_del'))}</button></div>`;
+      let body = '';
+      if (c.type === 'pip') body = `<label>${esc(T('c_layer'))}${sel('', [['screen', T('m_screen')], ['cabinet', T('m_cabinet')], ['stab', T('m_stab')]], c.layer || 'screen').replace('<select id=""', `<select data-n="${n}" data-k="layer"`)}</label>
+        <label>${esc(T('c_shape'))}${sel('', [['circle', T('sh_circle')], ['roundrect', T('sh_roundrect')]], c.shape || 'circle').replace('<select id=""', `<select data-n="${n}" data-k="shape"`)}</label>
+        <label class="wide">${esc(T('c_frame'))}<span class="field"><input type="text" data-n="${n}" data-k="frame" value="${esc(c.frame || '')}" placeholder="${esc(T('lay_path_ph'))}"><button class="btn" data-pick="${n}:frame">${esc(T('pick_here'))}</button></span></label>`;
+      if (c.type === 'media') body = `<label class="wide">${esc(T('c_media_path'))}<span class="field"><input type="text" data-n="${n}" data-k="path" value="${esc(c.path || '')}" placeholder="${esc(T('lay_path_ph'))}"><button class="btn" data-pick="${n}:path">${esc(T('pick_here'))}</button><label class="btn">${esc(T('upload'))}<input type="file" data-up="${n}:path" hidden></label></span></label>
+        <label>${esc(T('c_offset'))}<input type="number" step="0.01" data-n="${n}" data-k="offset" value="${c.offset ?? ''}" placeholder="${esc(T('c_auto'))}"></label>`;
+      if (c.type === 'image' || c.type === 'template') body = `<label class="wide">${esc(T('c_img_path'))}<span class="field"><input type="text" data-n="${n}" data-k="path" value="${esc(c.path || '')}" placeholder="${esc(T('lay_path_ph'))}"><button class="btn" data-pick="${n}:path">${esc(T('pick_here'))}</button><label class="btn">${esc(T('upload'))}<input type="file" accept="image/*" data-up="${n}:path" hidden></label></span></label>`;
+      if (c.type === 'text') body = `<label class="wide">${esc(T('c_textv'))}<input type="text" data-n="${n}" data-k="text" value="${esc(c.text || '')}" placeholder="${esc(T('c_text_ph'))}"></label>
+        <label>${esc(T('c_color'))}<input type="color" data-n="${n}" data-k="color" value="${esc(c.color || '#ffffff')}"></label>`;
+      const geo = c.type === 'template' ? '' : `<label>${esc(T('lay_px'))}<input type="range" min="0" max="1" step="0.005" data-n="${n}" data-k="x" value="${g.x}"></label>
+        <label>${esc(T('lay_py'))}<input type="range" min="0" max="1" step="0.005" data-n="${n}" data-k="y" value="${g.y}"></label>
+        ${c.type === 'image' ? `<label>${esc(T('c_width'))}<input type="range" min="0.03" max="1" step="0.01" data-n="${n}" data-k="width" value="${g.width}"></label>`
+          : `<label>${esc(T('c_size'))}<input type="range" min="0.02" max="0.8" step="0.005" data-n="${n}" data-k="size" value="${g.size}"></label>`}`;
+      return `<div class="comp">${head}<div class="form-grid">${body}${geo}</div></div>`;
+    }).join('');
+    diag();
+  };
+  $('#l-comps').oninput = (e) => {
+    const el = e.target; if (el.dataset.n === undefined || !el.dataset.k) return;
+    const c = lay.comps[+el.dataset.n]; const k = el.dataset.k;
+    c[k] = el.type === 'range' ? +el.value : el.type === 'number' ? (el.value === '' ? null : +el.value) : el.value;
+    if (k === 'x' || k === 'y' || k === 'size' || k === 'width') { const g = compGeo(c, orient(), slots); c.x = g.x; c.y = g.y; if (c.type !== 'image') c.size = g.size; }
+    diag();
+  };
+  $('#l-comps').onchange = $('#l-comps').oninput;
+  const upFile = (f, cb) => {
+    const x = new XMLHttpRequest(); x.open('POST', 'api/upload?name=' + encodeURIComponent(f.name));
+    $('#l-msg').textContent = T('uploading');
+    x.onload = () => { try { const d = JSON.parse(x.responseText); if (x.status !== 200) throw new Error(d.error); cb(d.path); $('#l-msg').textContent = T('up_done'); } catch (e) { $('#l-msg').textContent = T('up_fail', { e: e.message }); } };
+    x.onerror = () => { $('#l-msg').textContent = T('up_net'); }; x.send(f);
+  };
+  $('#l-comps').onclick = (e) => {
+    const d = e.target.closest('[data-del]'); if (d) { lay.comps.splice(+d.dataset.del, 1); drawComps(); return; }
+    const p = e.target.closest('[data-pick]'); if (p) { const [n, k] = p.dataset.pick.split(':'); openPicker((v) => { lay.comps[+n][k] = v; drawComps(); }, null, 'media'); }
+  };
+  $('#l-comps').addEventListener('change', (e) => { const u = e.target.dataset && e.target.dataset.up; if (!u || !e.target.files[0]) return; const [n, k] = u.split(':'); upFile(e.target.files[0], (v) => { lay.comps[+n][k] = v; drawComps(); }); });
+  document.querySelectorAll('[data-add]').forEach((b) => { b.onclick = () => {
+    const t = b.dataset.add; const o = orient();
+    const c = { pip: { type: 'pip', layer: 'screen', shape: 'circle', x: 0.13, y: o === 'landscape' ? 0.27 : 0.14, size: o === 'landscape' ? 0.38 : 0.17, border: 0.008 },
+      media: { type: 'media', slot: 'left', path: '', shape: 'roundrect', border: 0.006 }, image: { type: 'image', path: '', x: 0.86, y: 0.18, width: 0.2 },
+      text: { type: 'text', text: '', color: '#ffffff', x: 0.5, y: 0.08, size: 0.05 }, template: { type: 'template', path: '' } }[t];
+    if (t === 'media' && lay.comps.some((x) => x.type === 'media' && x.slot === 'left')) c.slot = 'right';
+    lay.comps.push(c); drawComps(); }; });
+  $('#c-reset').onclick = () => { seedComps(); drawComps(); };
+
+  // ---- 拖动示意图上的主画面改中心
+  $('#l-diag').addEventListener('pointerdown', (e) => {
+    const svg = $('#l-diag svg'); if (!svg) return;
+    const rect = svg.getBoundingClientRect(); svg.setPointerCapture(e.pointerId); e.preventDefault();
+    const move = (ev) => { lay.pos.x = Math.min(0.9, Math.max(0.1, (ev.clientX - rect.left) / rect.width)); lay.pos.y = Math.min(0.9, Math.max(0.1, (ev.clientY - rect.top) / rect.height));
+      setRange('p-x', lay.pos.x); setRange('p-y', lay.pos.y); outs(); };
+    const up = () => { svg.removeEventListener('pointermove', move); svg.removeEventListener('pointerup', up); };
+    svg.addEventListener('pointermove', move); svg.addEventListener('pointerup', up);
+  });
+
+  drawPresets(); outs(); drawComps();
+  $('#l-presets').onclick = (e) => { const b = e.target.closest('[data-k]'); if (!b) return; lay.preset = b.dataset.k; const o = P().layout.focus.outside || {};
+    Object.assign(lay.outside, { blur: o.blur ?? 0.012, dim: o.dim ?? 1, desaturate: o.desaturate ?? 0, tint_alpha: o.tint_alpha ?? 0 });
+    const c = P().layout.canvas; lay.canvas = `${c.width}x${c.height}`; $('#l-canvas').value = lay.canvas;
+    [['o-blur', 'blur'], ['o-dim', 'dim'], ['o-desat', 'desaturate'], ['o-tinta', 'tint_alpha']].forEach(([id, k]) => setRange(id, lay.outside[k]));
+    seedComps(); outs(); drawPresets(); drawComps(); };
+  $('#l-job').onchange = (e) => { lay.job = e.target.value; };
+  for (const [id, k] of [['l-canvas', 'canvas'], ['l-main', 'main'], ['l-shape', 'shape']]) $('#' + id).onchange = (e) => { lay[k] = e.target.value; diag(); drawComps(); };
+  ['o-blur', 'o-dim', 'o-desat', 'o-tinta', 'p-x', 'p-y', 'p-s'].forEach((id) => { $('#' + id).oninput = outs; });
+  $('#p-reset').onclick = () => { Object.assign(lay.pos, { x: 0.5, y: 0.5, scale: 1 }); ['p-x', 'p-y'].forEach((id) => setRange(id, 0.5)); setRange('p-s', 1); outs(); };
+  $('#o-tint').oninput = (e) => { lay.outside.tint = e.target.value; if (!lay.outside.tint_alpha) { setRange('o-tinta', 0.3); outs(); } };
+  $('#l-bg').oninput = (e) => { lay.background.image = e.target.value.trim(); diag(); };
+  $('#l-bg-b').onclick = () => openPicker((p) => { lay.background.image = p; $('#l-bg').value = p; diag(); }, null, 'media');
+  $('#l-bg-u').onchange = (e) => e.target.files[0] && upFile(e.target.files[0], (p) => { lay.background.image = p; $('#l-bg').value = p; diag(); });
+  $('#l-frame').oninput = (e) => { lay.frame = e.target.value; };
+  const body = () => ({ preset: lay.preset, canvas: lay.canvas, main: lay.main, shape: lay.shape, pos: lay.pos, background: lay.background, outside: lay.outside,
+    components: lay.comps.filter((c) => (c.type !== 'image' && c.type !== 'template') || c.path).map((c) => (c.type === 'media' && !c.path ? { ...c, default: 'screen' } : c)),
+    frame: lay.frame === '' ? null : Math.round(+lay.frame * 29.97), tag: 'web' });
+  const enc = () => encodeURIComponent(lay.job);
+  $('#l-preview').onclick = async () => {
+    $('#l-msg').textContent = T('lay_previewing'); $('#l-preview').disabled = true;
+    try { const d = await api(`api/jobs/${enc()}/layout/preview`, body());
+      $('#l-pv').innerHTML = `<img alt="${esc(T('lay_preview'))}" src="api/jobs/${enc()}/file?p=${encodeURIComponent(d.file)}&t=${d.t}" style="width:100%;border:1px solid var(--line);border-radius:4px">`; $('#l-msg').textContent = '';
+    } catch (e) { $('#l-msg').textContent = e.message; }
+    $('#l-preview').disabled = false;
+  };
+  $('#l-compose').onclick = async () => {
+    try { await api(`api/jobs/${enc()}/layout/compose`, body()); } catch (e) { $('#l-msg').textContent = e.message; return; }
+    $('#l-compose').disabled = true;
+    const poll = async () => {
+      let j; try { j = await api('api/jobs/' + enc()); } catch (e) { return; }
+      const c = j.comp || {};
+      if (!$('#l-msg')) return;
+      if (c.state === 'running') { $('#l-msg').textContent = T('lay_composing') + (c.msg ? ' ' + c.msg : ''); setTimeout(poll, 1500); }
+      else if (c.state === 'done') { $('#l-msg').innerHTML = esc(T('lay_done')) + `<a href="#/job/${enc()}">${esc(T('lay_play'))}</a>`; $('#l-compose').disabled = false; }
+      else if (c.state === 'failed') { $('#l-msg').textContent = T('lay_failed') + c.msg; $('#l-compose').disabled = false; }
+    };
+    poll();
+  };
+}
+
 async function viewEnv() {
   main.innerHTML = `<div class="wrap"><div class="head"><h1>${esc(T('nav_env'))}</h1></div><div class="panel" id="env"><div class="empty">${esc(T('loading'))}</div></div></div>`;
   INFO = await api('api/info').catch(() => INFO);

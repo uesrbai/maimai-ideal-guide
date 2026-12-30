@@ -207,12 +207,21 @@ def extend_fill(img, valid, sigmas=(3, 6, 12, 24, 48, 96, 192)):
     return out
 
 
+def unseen_fill(img, m, scale=4):
+    """Blurred extension of the seen part (m≈1) into the unseen part, computed at 1/scale size."""
+    h, w = m.shape
+    sm = cv2.resize(img, (w // scale, h // scale), interpolation=cv2.INTER_AREA)
+    sv = cv2.resize(m, (w // scale, h // scale), interpolation=cv2.INTER_AREA) > 0.95
+    ext = cv2.GaussianBlur(extend_fill(sm, sv, sigmas=(2, 4, 8, 16, 32, 64)), (0, 0), 3)
+    return cv2.resize(ext, (w, h), interpolation=cv2.INTER_LINEAR).astype(np.float32)
+
+
 def fit_frame(fr, W, Hh):
-    """The whole source frame, fitted into the output, over a blurred, darkened fill."""
+    """The whole source frame, fitted into the output, over a blurred extension of itself (not darkened)."""
     h, w = fr.shape[:2]
     sc = min(W / w, Hh / h)
     fw, fh = int(w * sc) // 2 * 2, int(h * sc) // 2 * 2
-    bg = cv2.GaussianBlur(cv2.resize(fr, (W, Hh)), (0, 0), 25) * 0.45
+    bg = cv2.GaussianBlur(cv2.resize(fr, (W, Hh)), (0, 0), 25).astype(np.float32)   # 不压暗：只模糊
     fg = cv2.resize(fr, (fw, fh), interpolation=cv2.INTER_AREA)
     x0, y0 = (W - fw) // 2, (Hh - fh) // 2
     bg[y0:y0 + fh, x0:x0 + fw] = fg
@@ -504,7 +513,6 @@ def main():
     dist_nl = np.full(n, 99)
     if len(nl):
         dist_nl = np.min(np.abs(np.arange(n)[:, None] - nl[None, :]), axis=1)
-    dim = (plate * 0.55).astype(np.float32)
     EF = None
     if os.environ.get('EDGE_FIX') and RELIEF is None:
         # symmetric crop of the screen edge for oblique shots (see edgecrop.py)
@@ -530,9 +538,13 @@ def main():
             amt = np.clip(0.9 * (1.0 - dens), 0.0, 0.7)[..., None]
             rect = rect + amt * (rect - cv2.GaussianBlur(rect, (0, 0), 1.6))
             if view == 'screen_only':
-                # only what the camera saw inside the display; outside the disc stays black
+                # inside the display: what the camera saw; a part it did not see (out of picture)
+                # is filled by blurring the visible screen outwards (no black patch). Outside the disc stays black.
                 dsk = disc if RELIEF is None else RELIEF['R'].screen_mask(RELIEF['rc'][i])[..., None]
-                rect = rect * dsk * np.clip(m, 0, 1)[..., None]
+                mm = np.clip(m, 0, 1)
+                if (mm[dsk[..., 0] > 0.5] < 0.99).mean() > 0.002:
+                    rect = rect * mm[..., None] + unseen_fill(rect, mm) * (1 - mm[..., None])
+                rect = rect * dsk
                 if EF is not None:
                     rect = EF(rect)
                 if dist_nl[i] <= FADE:                  # soft transition to/from the whole original frame
