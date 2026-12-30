@@ -550,3 +550,8 @@ python stabilize.py sdr.mp4 lockJ.npz out_stab
     滤波后判定环和锁定的差 p95 1.32 px（新视频，3709 帧）/ 1.41 px（IMG_5142，3498 帧），超过 5 px 的各只有 2 帧；第 876 帧附近逐帧截图确认旧版整体跳、新版稳。
   - 代价：多一遍半分辨率读视频量相机运动，出片多约 1 分钟。
   - 限制：机台前有大面积移动的东西（人走过、整个背景被挡）时相机运动量不准；相似变换不含透视变化，大幅绕着机台走的视频靠 σ=12 帧的平滑吸收，没专门测过。
+- **歌曲屏参照**：`posefilter.camera_motion(ref=)`。独立检查（滤波后判定环 vs 8 点锁定帧，p95）：新视频 背景 1.47 / 只用歌曲屏 4.14 / 两者 1.39 px；IMG_5142 1.45 / 3.12 / 1.50 px。
+  只用歌曲屏更差（不同平面、内容在变），两者一起和只用背景差不多 —— 默认“背景 + 歌曲屏”，不做界面开关（`MAIIG_POSE_REF` 可改，实验用）。
+- **容器镜像与 StackEnigma**：`Dockerfile`（python:3.12-slim + ffmpeg + yt-dlp + YuNet 人脸模型，默认 `web`，换参数就是 `contrib-server`）；
+  `.github/workflows/docker.yml` 推 GHCR（已推 `ghcr.io/uesrbai/maimai-ideal-guide:0.1.0` / `latest`，匿名可拉）。本机 docker 跑过两种模式：网页无口令 401、带口令 200；接收服务健康检查、上传、自动审查正常。
+  StackEnigma 个人工作区建了两个模板草稿 `maiig-web`、`maiig-inbox`（作者 许白）；试部署验证、提交审核、上架还没做（Token 缺权限，且要用户的服务器资源和域名），步骤见 `docs/stackenigma.md`。
