@@ -40,8 +40,8 @@ jobs:
             ghcr.io/uesrbai/maimai-ideal-guide:latest
       - name: 冒烟测试
         run: |
-          docker run -d --name w -p 8765:8765 -e MAIIG_TOKEN=t ghcr.io/uesrbai/maimai-ideal-guide:latest
-          docker run -d --name i -p 8780:8780 ghcr.io/uesrbai/maimai-ideal-guide:latest contrib-server --dir /data/inbox --host 0.0.0.0
+          docker run -d --name maiig-web -p 8765:8765 -e MAIIG_TOKEN=t ghcr.io/uesrbai/maimai-ideal-guide:latest
+          docker run -d --name maiig-inbox -p 8780:8780 ghcr.io/uesrbai/maimai-ideal-guide:latest contrib-server --dir /data/inbox --host 0.0.0.0
           sleep 8
           test "$(curl -s -o /dev/null -w '%{http_code}' 'http://127.0.0.1:8765/api/info?token=t')" = 200
           curl -sf http://127.0.0.1:8780/health
