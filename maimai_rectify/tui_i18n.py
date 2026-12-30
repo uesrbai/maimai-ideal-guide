@@ -74,7 +74,10 @@ T = {
     '竖屏 1080×1920': ('縦 1080×1920', 'Portrait 1080×1920'), '方形 1080×1080': ('正方形 1080×1080', 'Square 1080×1080'), '横屏 3840×2160': ('横 3840×2160', 'Landscape 3840×2160'),
     '圆': ('円', 'Circle'), '椭圆': ('楕円', 'Ellipse'), '圆角矩形': ('角丸四角', 'Rounded rect'), '自定义蒙版图片': ('カスタムマスク画像', 'Custom mask image'), '不加': ('なし', 'None'),
     '右上': ('右上', 'Top right'), '左上': ('左上', 'Top left'), '右下': ('右下', 'Bottom right'), '左下': ('左下', 'Bottom left'), '自定义 JSON 文件': ('カスタム JSON ファイル', 'Custom JSON file'),
-    '语言': ('言語', 'Language'), '进行中': ('処理中', 'running'), '可更新': ('更新あり', 'update available'), '界面语言已改为：': ('表示言語を変更：', 'Language set to: '), '（重新打开 maiig 后整个界面都会换过来）': ('（maiig を開き直すと全体に反映されます）', ' (reopen maiig to apply everywhere)'),
+    '语言': ('言語', 'Language'), '包里有视频画面，只发给项目维护者改进算法。10 秒内再按一次“贡献数据”确认上传':
+        ('パックには動画の画像が含まれ、メンテナーだけに送られます。10 秒以内にもう一度「データ提供」を押すとアップロードします',
+         'The pack contains video frames and goes only to the maintainer. Press Contribute again within 10 s to upload'),
+    '已上传，谢谢！编号 ': ('アップロードしました。ありがとうございます！番号 ', 'Uploaded, thank you! id '), '进行中': ('処理中', 'running'), '可更新': ('更新あり', 'update available'), '界面语言已改为：': ('表示言語を変更：', 'Language set to: '), '（重新打开 maiig 后整个界面都会换过来）': ('（maiig を開き直すと全体に反映されます）', ' (reopen maiig to apply everywhere)'),
 }
 
 

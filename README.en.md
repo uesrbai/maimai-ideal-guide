@@ -295,7 +295,8 @@ Done and validated on offline data (training-set frames, pseudo-videos, simulati
 maiig processes videos on your own computer and **does not send videos, frames or any personal information anywhere**. It only goes online in these cases, all under your control:
 - **Update checks**: at start-up (at most every 12 hours) it asks GitHub for the latest version and models (turn off with `maiig update --auto off`); a plain download request with none of your information.
 - **Downloads**: installing / updating the program and models from GitHub and PyPI, and downloading a web video when you paste its link.
-- **Contributions**: a data pack is published only when you click "Contribute" and submit it in a GitHub issue yourself; maiig never uploads automatically.
+- **Contributions / analysis packs**: a pack is sent only when you click "Send to the maintainer" (or use `--upload`) and confirm; it goes to the project maintainer's server (not public).
+  Or you submit it in a GitHub issue yourself (public). maiig never uploads automatically. How the maintainer runs the inbox: [docs/contrib_server.md](docs/contrib_server.md) (Chinese).
 - **The web interface** only opens on this computer by default; only when you start it with `--host 0.0.0.0` can people on your network with the token reach it.
 
 ## Code signing

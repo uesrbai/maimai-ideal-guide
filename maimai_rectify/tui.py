@@ -585,6 +585,12 @@ class MaiigApp(App):
         d = self.out_dir()
         if not os.path.exists(os.path.join(d, 'work', 'lockJ.npz')):
             self.notify(tr('先跑完一次“开始”，再贡献数据'), severity='warning'); return
+        import uploader
+        if uploader.available() and time.time() - getattr(self, '_contrib_armed', 0) > 10:
+            self._contrib_armed = time.time()     # 直传：包里有视频画面，再按一次才确认上传
+            self.notify(tr('包里有视频画面，只发给项目维护者改进算法。10 秒内再按一次“贡献数据”确认上传'), timeout=10)
+            return
+        self._contrib_armed = 0
         self.contrib_worker(d)
 
     @work(thread=True, exclusive=True, group='contrib')
@@ -593,8 +599,13 @@ class MaiigApp(App):
         lg = lambda s: self.call_from_thread(self.log_line, f'{tr("[贡献] ")}{s}')
         try:
             pack = kp_data.contribution_pack(d, log=lg)
-            kp_data.open_submit_page(pack, log=lg)
-            self.call_from_thread(self.notify, tr('贡献包已生成，浏览器里打开了提交页面：先看一眼包里的画面，再把 zip 拖进去提交'), timeout=20)
+            import uploader
+            if uploader.available():
+                res = uploader.upload(pack, 'contrib', log=lg)
+                self.call_from_thread(self.notify, tr('已上传，谢谢！编号 ') + str(res.get('id')), timeout=12)
+            else:
+                kp_data.open_submit_page(pack, log=lg)
+                self.call_from_thread(self.notify, tr('贡献包已生成，浏览器里打开了提交页面：先看一眼包里的画面，再把 zip 拖进去提交'), timeout=20)
         except Exception as e:
             self.call_from_thread(self.notify, f'{tr("生成失败：")}{e}', severity='error')
 

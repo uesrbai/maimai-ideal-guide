@@ -566,7 +566,23 @@ class Handler(BaseHTTPRequestHandler):
                         p = kp_data.contribution_pack(j.out, log=j.log.append)
                 except Exception as e:
                     return self._err(500, f'失败：{e}')
-                return self._send(200, dict(ok=True, file=os.path.relpath(p, j.out)))
+                import uploader
+                return self._send(200, dict(ok=True, file=os.path.relpath(p, j.out), can_upload=uploader.available()))
+        m = re.match(r'^/api/jobs/([^/]+)/upload$', path)
+        if m:                                          # 把刚生成的包直接传给维护者（页面上已经让用户确认过）
+            j = self._job(m.group(1))
+            if not j:
+                return self._err(404, '没有这个任务')
+            rel = data.get('file', '')
+            p = os.path.normpath(os.path.join(j.out, rel))
+            if not p.startswith(os.path.abspath(j.out) + os.sep) or not p.endswith('.zip') or not os.path.isfile(p):
+                return self._err(400, '找不到这个包')
+            import uploader
+            try:
+                res = uploader.upload(p, 'analysis' if data.get('kind') == 'pack' else 'contrib', log=j.log.append)
+            except Exception as e:
+                return self._err(502, str(e))
+            return self._send(200, res)
         if path == '/api/pick':                        # 本机打开时：调起系统的选文件窗口
             if not self.app.local_only or self.client_address[0] not in ('127.0.0.1', '::1'):
                 return self._err(400, 'remote')

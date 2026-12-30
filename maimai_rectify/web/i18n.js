@@ -2,6 +2,9 @@
 'use strict';
 const I18N = {
   zh: {
+    upload_direct: "直接发给维护者",
+    upload_confirm: "包里有视频画面（可能拍到手、手臂、周围的人），只发给项目维护者，用来改进算法。确定上传吗？",
+    uploaded: "已上传（编号 {id}），谢谢！",
     refresh: "刷新",
     refresh_tip: "立刻重新读取进度、日志和处理画面（处理在后台跑，刷新不会中断）",
     conn_lost: "连接断了，正在每秒重试…（处理在后台照常进行）",
@@ -115,6 +118,9 @@ const I18N = {
     help_html: '<h2>三步出片</h2><ol><li>「一键出片」选视频（这台电脑上的直接选；在手机或别的电脑上就上传）。</li><li>勾要出的成品，看预计耗时，点「开始处理」。</li><li>处理中可以看每一步的进度、去标点；完成后在页面里直接播放对比视频、下载成品。</li></ol><h2>在手机 / 别的电脑上用</h2><p>启动时用 <code>maiig web --host 0.0.0.0</code>，按终端里打印的局域网地址（带口令）打开。要从外网用，可以用 frp 或反向代理把端口映射到域名，同样带口令。</p><h2>终端界面</h2><p>双击 maiig.bat（Mac：maiig.command）打开的终端界面照常能用，两者看到的是同一份成品。</p>',
   },
   ja: {
+    upload_direct: "メンテナーに直接送る",
+    upload_confirm: "パックには動画の画像（手や腕、周りの人が写っている可能性）が含まれます。アルゴリズム改善のためメンテナーだけに送ります。アップロードしますか？",
+    uploaded: "アップロードしました（番号 {id}）。ありがとうございます！",
     refresh: "更新",
     refresh_tip: "進捗・ログ・処理画面をすぐ読み直します（処理はバックグラウンドで続きます）",
     conn_lost: "接続が切れました。毎秒再接続中…（処理は続いています）",
@@ -228,6 +234,9 @@ const I18N = {
     help_html: '<h2>3 ステップで出力</h2><ol><li>「ワンクリック出力」で動画を選ぶ（このPCなら直接、スマホや別PCならアップロード）。</li><li>出力を選び、予想時間を確認して「処理を開始」。</li><li>処理中は各ステップの進捗確認や位置合わせができ、完了後はページ内で比較動画を再生・ダウンロードできます。</li></ol><h2>スマホ / 別のPCから使う</h2><p><code>maiig web --host 0.0.0.0</code> で起動し、ターミナルに表示される LAN アドレス（トークン付き）を開きます。外部からは frp やリバースプロキシでポートをドメインに割り当て、同じくトークン付きで開きます。</p><h2>ターミナル画面</h2><p>maiig.bat（Mac は maiig.command）で開くターミナル画面もそのまま使えます。どちらも同じ出力を見ています。</p>',
   },
   en: {
+    upload_direct: "Send to the maintainer",
+    upload_confirm: "The pack contains video frames (they may show hands, arms or people nearby) and goes only to the project maintainer to improve the algorithm. Upload it?",
+    uploaded: "Uploaded (id {id}). Thank you!",
     refresh: "Refresh",
     refresh_tip: "Re-read progress, log and live view now (processing keeps running in the background)",
     conn_lost: "Connection lost; retrying every second… (processing continues)",

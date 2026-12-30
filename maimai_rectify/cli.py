@@ -37,6 +37,32 @@ def default_out(video):
     return os.path.join(default_base(), safe)
 
 
+def confirm_upload():
+    """生成包之前先问（生成过程里 ffmpeg 等子进程会读走标准输入）。"""
+    import uploader
+    if not uploader.available():
+        print('还没有设置接收服务的地址：maiig config contrib-url https://你的域名（维护者告诉你）')
+        return False
+    print('包里有视频画面（可能拍到手、手臂、周围的人），只发给项目维护者，用来改进算法。')
+    try:
+        ok = input('生成后直接上传吗？[y/N] ').strip().lower() in ('y', 'yes', '是', 'はい')
+    except EOFError:
+        ok = False
+    if not ok:
+        print('不上传')
+    return ok
+
+
+def upload_cli(path, kind):
+    import uploader
+    try:
+        uploader.upload(path, kind)
+    except Exception as e:
+        print(e)
+        return 1
+    return 0
+
+
 def env_report():
     """返回 [(项目, 是否正常, 说明)]。"""
     import shutil, platform
@@ -254,6 +280,9 @@ def main(argv=None):
     argv = sys.argv[1:] if argv is None else argv
     if not argv:
         return choose_ui()
+    if argv[0] == 'contrib-server':                # 参数原样交给接收服务
+        import contrib_server
+        return contrib_server.main(argv[1:])
     from maimai_rectify import __version__
     ap = argparse.ArgumentParser(prog='maiig', description='舞萌DX录像防抖 / 正视角还原。不带参数运行：先选终端界面还是网页界面。')
     try:
@@ -288,7 +317,13 @@ def main(argv=None):
     mk.add_argument('-o', '--out')
     mk.add_argument('--port', type=int, default=8765)
     mk.add_argument('--no-browser', action='store_true')
+    cs = sub.add_parser('contrib-server', help='（维护者用）数据包接收服务：用户直接上传贡献包 / 分析包')
+    cs.add_argument('rest', nargs=argparse.REMAINDER)
+    cf = sub.add_parser('config', help='设置：contrib-url / contrib-key（数据包直传的地址和口令）')
+    cf.add_argument('name', choices=['contrib-url', 'contrib-key', 'show'])
+    cf.add_argument('value', nargs='?')
     pk = sub.add_parser('pack', help='打包分析包')
+    pk.add_argument('--upload', action='store_true', help='生成后直接上传到维护者的接收服务（会先问你）')
     pk.add_argument('out_dir')
     pk.add_argument('-o', '--output')
     md = sub.add_parser('model', help='GPU 路线的关键点模型：生成数据 / 训练 / 安装 / 检查')
@@ -309,7 +344,8 @@ def main(argv=None):
     msub.add_parser('check', help='检查 GPU 和模型')
     m6 = msub.add_parser('fetch-data', help='下载社区贡献的训练数据（Release dataset）合并成一个目录')
     m6.add_argument('out')
-    ct = sub.add_parser('contribute', help='把一次运行的结果打成训练数据贡献包（只在本机生成，不上传）')
+    ct = sub.add_parser('contribute', help='把一次运行的结果打成训练数据贡献包（默认只在本机生成；--upload 直接传给维护者）')
+    ct.add_argument('--upload', action='store_true', help='生成后直接上传到维护者的接收服务（会先问你）')
     ct.add_argument('out_dir'); ct.add_argument('-o', '--output'); ct.add_argument('--step', type=int, default=10)
     ct.add_argument('--submit', action='store_true', help='打包后打开预先填好的 GitHub Issue 页面（把 zip 拖进去提交）')
     wb = sub.add_parser('web', help='打开网页界面（本机服务，打印地址和端口，一直运行到主动停止）')
@@ -344,7 +380,20 @@ def main(argv=None):
         return 0
     if a.cmd == 'pack':
         import marker
-        marker.pack(a.out_dir, a.output)
+        if a.upload and not confirm_upload():
+            return 1
+        p = marker.pack(a.out_dir, a.output)
+        if a.upload:
+            return upload_cli(p, 'analysis')
+        return 0
+    if a.cmd == 'config':
+        import updater
+        key = {'contrib-url': 'contrib_url', 'contrib-key': 'contrib_key'}.get(a.name)
+        if key and a.value is not None:
+            updater.set_config(**{key: a.value})
+        import uploader
+        u, k = uploader.endpoint()
+        print(f'contrib-url: {u or "（未设置）"}\ncontrib-key: {"已设置" if k else "（未设置）"}')
         return 0
     if a.cmd == 'web':
         import web
@@ -366,7 +415,11 @@ def main(argv=None):
         return updater.main((['--check'] if a.check else []) + (['--yes'] if a.yes else []) + (['--auto', a.auto] if a.auto else []))
     if a.cmd == 'contribute':
         import kp_data
+        if a.upload and not confirm_upload():
+            return 1
         pack = kp_data.contribution_pack(a.out_dir, a.output, a.step)
+        if a.upload:
+            return upload_cli(pack, 'contrib')
         if a.submit:
             kp_data.open_submit_page(pack)
         return 0

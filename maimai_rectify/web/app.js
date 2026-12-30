@@ -241,7 +241,15 @@ async function viewJob(id) {
         try {
           const d = await api(`api/jobs/${enc}/${act}`, {});
           $('#j-pk').innerHTML = esc(T('made')) + `<a href="api/jobs/${enc}/file?p=${encodeURIComponent(d.file)}">${esc(T('download'))} ${esc(d.file)}</a>` +
-            (act === 'contribute' ? esc(T('contrib_next')) + `<a href="https://github.com/uesrbai/maimai-ideal-guide/issues/new?template=contribution.yml" target="_blank" rel="noopener">${esc(T('open_submit'))}</a>）` : '');
+            (d.can_upload ? `<div style="margin-top:8px"><button class="btn btn-p" id="b-upl">${esc(T('upload_direct'))}</button></div>`
+              : (act === 'contribute' ? esc(T('contrib_next')) + `<a href="https://github.com/uesrbai/maimai-ideal-guide/issues/new?template=contribution.yml" target="_blank" rel="noopener">${esc(T('open_submit'))}</a>）` : ''));
+          const ub = $('#b-upl');
+          if (ub) ub.onclick = async () => {
+            if (!confirm(T('upload_confirm'))) return;
+            ub.disabled = true; ub.textContent = T('uploading');
+            try { const r = await api(`api/jobs/${enc}/upload`, { file: d.file, kind: act }); ub.textContent = T('uploaded', { id: r.id }); }
+            catch (e) { ub.disabled = false; ub.textContent = T('upload_direct'); toast(e.message); }
+          };
         } catch (e) { $('#j-pk').textContent = e.message; }
       };
       $('#b-pack').onclick = pk('pack', 'pack_name'); $('#b-contrib').onclick = pk('contribute', 'contrib_name');

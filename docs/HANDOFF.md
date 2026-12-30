@@ -530,3 +530,8 @@ python stabilize.py sdr.mp4 lockJ.npz out_stab
   - 耗时：用户机器上单核步骤（跟踪 10 分钟、找回 5 分钟）+ 出片 13 分钟占大头，8 核只加速锁定类步骤；预估按云端 4 核标定，对这台机器偏低约 2.4 倍。出片慢的原因还没查清（可能是 Windows 下线程争用），下一步测。
   - Windows 中文系统子进程输出是 GBK，日志乱码：子进程统一 `PYTHONIOENCODING=utf-8`。
   - posefilter 只在云端一段原片上验证过，用户这段视频没有原片，没法复现验证。
+- **数据包直传**（用户：走 Issue 太麻烦；选择用自己的服务器 / 域名）：`contrib_server.py`（`maiig contrib-server`，标准库 HTTP 服务：上传口令、管理口令、60 MB / 包、每 IP 每天 20 次、20 GB 配额、只收 zip、贡献包后台自动审查并分到 accepted / needs-review / rejected、分析包单独放、/admin 列表）；
+  客户端 `uploader.py`，地址口令来自 `~/.maiig/config.json` 或 `maimai_rectify.CONTRIB_URL / CONTRIB_KEY`；`maiig contribute|pack 目录 --upload`、`maiig config contrib-url|contrib-key`；
+  网页生成包后多一个“直接发给维护者”（确认后才传），终端界面“贡献数据”配了地址时 10 秒内按两次才上传。部署说明 `docs/contrib_server.md`。
+  本机实测：错口令 403、非 zip 400、贡献包 14.6 MB 上传并自动审查（服务器上没人脸检测器 → needs-review）、分析包、管理页要口令。重新生成的同一份包 zip 字节不同，服务端去不了重（训练样本去重靠审查脚本的图片哈希）。
+  还差：维护者实际部署好后把地址写进 `CONTRIB_URL`。
