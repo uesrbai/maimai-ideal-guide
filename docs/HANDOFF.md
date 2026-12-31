@@ -555,3 +555,10 @@ python stabilize.py sdr.mp4 lockJ.npz out_stab
 - **容器镜像与 StackEnigma**：`Dockerfile`（python:3.12-slim + ffmpeg + yt-dlp + YuNet 人脸模型，默认 `web`，换参数就是 `contrib-server`）；
   `.github/workflows/docker.yml` 推 GHCR（已推 `ghcr.io/uesrbai/maimai-ideal-guide:0.1.0` / `latest`，匿名可拉）。本机 docker 跑过两种模式：网页无口令 401、带口令 200；接收服务健康检查、上传、自动审查正常。
   StackEnigma 个人工作区建了两个模板草稿 `maiig-web`、`maiig-inbox`（作者 许白）；试部署验证、提交审核、上架还没做（Token 缺权限，且要用户的服务器资源和域名），步骤见 `docs/stackenigma.md`。
+- **只拍到内屏（没有外圈按键）**（用户提的策略）：用新视频裁出只有圆形屏幕的 60 秒片段（522×522）测。
+  - 原来：自动找机台只搜“整台机台”大小的环，锁到一个小圈上，只跟上 22/1800 帧，后面全失败。
+  - `autoinit`：加近拍尺寸（CW=270 时环半径 108–150 px），大环候选总是送去验证，并只比判定环以内的径向剖面（`CLOSE_SEL`），取两种比法较好的（近拍那种减 0.05，同分优先整台机台）。改后跟上 1731/1800 帧。训练集三段回归不变（2.0 / 11.1 / 1.4 px），5044 伪视频 1.5 px。
+  - `screenonly.py`：按键层锁定 / 键环偏心 / 视差 / 联合锁定前，几何判断 8 个按键位置有几成在画面里（< 50% 就当没拍到按键；按键检测在画面外会误报 4–5 个，不能靠它），是就直接沿用屏幕层结果。`MAIIG_SCREEN_ONLY=0/1` 强制。
+  - `render3`：背景能量出相机运动的帧 < 80% 时，退回只做时间平滑（近拍几乎没有背景，原来会把相机当成不动）。
+  - 近拍片段纯屏幕版高频抖动 p95 / max：原片 0.29 / 0.66，改前 1.97 / 12.11，改后 0.34 / 0.86 px。
+  - StackEnigma：项目 `maiig` 建在个人服务器 Simon-Kerkrade-4c8g 上；“部署模板”接口连续返回 502，模板没部署上去。

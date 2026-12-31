@@ -264,7 +264,11 @@ def main():
             used_ = Lk['used'] if 'used' in Lk.files else None
             if os.environ.get('POSE_FILTER_CAM', '1') != '0':      # 以画面背景量出的相机运动为参照（默认）
                 Ccam, cam_ok = posefilter.camera_motion(video, Hcan, log=lg_, ref=os.environ.get('MAIIG_POSE_REF', 'both'))
-                Hcan = posefilter.smooth_with_camera(Hcan, status, far, Ccam, cam_ok, HOLD_MAX, used=used_, log=lg_)
+                if cam_ok.mean() >= 0.8:
+                    Hcan = posefilter.smooth_with_camera(Hcan, status, far, Ccam, cam_ok, HOLD_MAX, used=used_, log=lg_)
+                else:                              # 背景太少（近拍只有屏幕等）：量不准相机运动，只做时间平滑
+                    lg_(f'camera motion measured on only {cam_ok.mean():.0%} of frames: falling back to time-only smoothing')
+                    Hcan, _ = posefilter.smooth_poses(Hcan, status, far, HOLD_MAX, log=lg_, used=used_)
             else:
                 Hcan, _ = posefilter.smooth_poses(Hcan, status, far, HOLD_MAX, log=lg_, used=used_)
             if Hcan_b is not None:

@@ -39,6 +39,8 @@ BIN = 2                            # 霍夫累加器的格子（粗定位像素�
 # (半径, 沿外法线方向的梯度符号, 权重)：判定环内缘向外变亮，显示区边缘向外变暗
 RINGS = ((1.08, -1.0, 1.0), (0.92, +1.0, 0.6))
 RING_PX = (40, 100)                # 粗定位画面里判定环半径的搜索范围（像素，CW=270 时）
+RING_PX_CLOSE = (108, 150)         # 近拍（只拍了中间屏幕）：判定环几乎占满画面
+CLOSE_SEL = (0.55, 1.12)           # 近拍时径向剖面只比判定环以内（外面出了画面，或者没拍到按键）
 TOPN = 8                           # 霍夫结果里保留的候选数
 # 径向剖面
 PROF_R = np.geomspace(0.4, 3.2, 160)
@@ -72,7 +74,8 @@ def radial_profile(gray, Hc, radii, n_ang=120):
 
 def _shapes():
     out = []
-    for s in np.geomspace(RING_PX[0], RING_PX[1], 14):
+    sizes = list(np.geomspace(RING_PX[0], RING_PX[1], 14)) + list(np.geomspace(RING_PX_CLOSE[0], RING_PX_CLOSE[1], 4))
+    for s in sizes:
         for a in np.arange(0.48, 1.001, 0.065):
             for td in (np.deg2rad(np.arange(0, 180, 15)) if a < 0.99 else [0.0]):
                 c, d = np.cos(td), np.sin(td)
@@ -140,13 +143,13 @@ def _ref_profile():
     return _PROF
 
 
-def profile_scale(g, Hc):
+def profile_scale(g, Hc, band=PROF_SEL, lam_max=LAM_MAX):
     """候选的规范坐标（以找到的椭圆为单位圆）下取径向剖面，和标准剖面做对数尺度上的互相关。
-    返回 (相关, λ)：真实判定环半径 = λ × 当前单位。"""
+    返回 (相关, λ)：真实判定环半径 = λ × 当前单位。band：比较哪一段半径（判定环半径的倍数）。"""
     ref = _ref_profile()
     dl = np.log(PROF_R[1] / PROF_R[0])
-    sel = (PROF_R > PROF_SEL[0]) & (PROF_R < PROF_SEL[1])
-    nsh = int(np.log(LAM_MAX) / dl)
+    sel = (PROF_R > band[0]) & (PROF_R < band[1])
+    nsh = int(np.log(lam_max) / dl)
     wide = PROF_R[0] * np.exp(dl * np.arange(-nsh, len(PROF_R) + nsh))
     pm, cover = radial_profile(g, Hc, wide)
     i0 = nsh + np.argmax(sel)
@@ -171,9 +174,16 @@ def detect(img, topn=TOPN):
     g = cv2.resize(gray, (CW, int(round(h * f))), interpolation=cv2.INTER_AREA)
     gb = cv2.GaussianBlur(g, (0, 0), 1.0)
     out = []
-    for votes, c, L in hough_ellipses(g, topn):
+    allc = hough_ellipses(g, topn * 8)
+    size = lambda L: np.sqrt(abs(np.linalg.det(L)))
+    cands = allc[:topn] + [x for x in allc[topn:] if size(x[2]) >= RING_PX_CLOSE[0] * 0.95][:3]   # 近拍的大环票数偏低，也要看
+    for votes, c, L in cands:
         Hi = np.eye(3); Hi[:2, :2] = L; Hi[:2, 2] = c
         corr, lam = profile_scale(gb, np.linalg.inv(Hi))
+        if size(L) >= RING_PX_CLOSE[0] * 0.95:   # 近拍的大环：外面出了画面或没拍到按键，只比判定环以内（只有内屏和判定点也能定位）
+            c2, l2 = profile_scale(gb, np.linalg.inv(Hi), band=CLOSE_SEL, lam_max=1.3)
+            if c2 - 0.05 > corr:                 # 同样相关时优先“看得到整台机台”的解释
+                corr, lam = c2 - 0.05, l2
         Hi[:2, :2] = L * lam
         Hc = np.linalg.inv(Hi) @ np.diag([f, f, 1.0])
         out.append(dict(Hc=Hc / Hc[2, 2], corr=corr, votes=votes))

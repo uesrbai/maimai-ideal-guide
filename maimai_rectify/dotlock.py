@@ -572,7 +572,7 @@ def main():
     print(f'untrusted frames replaced by interpolation from trusted neighbours: {n_rep}', flush=True)
     print(f'frames locked on >=6 dots {np.sum(used>=6)}, 4-5 {np.sum((used>=4)&(used<6))}, '
           f'2-3 {np.sum((used>=2)&(used<4))}, none {np.sum(live & (used<2))} (of {live.sum()} live)', flush=True)
-    np.savez(out, Hcan=Hnew, status=status, far=far, used=used, off_before=off0, score_before=sc0)
+    np.savez(out, Hcan=Hnew, status=status, far=far, used=used, off_before=off0, score_before=sc0, nbtn=nbtn, live=live)
     if JW is not None:
         HB = np.array([key_layer(Hnew[i], JW[i]) for i in range(n)])
         if '--joint-buttons' in sys.argv:
@@ -594,7 +594,7 @@ def main():
         worst = np.argsort(-np.nan_to_num(pf))[:8]
         print('worst frames after:', [(int(i), round(float(pf[i]), 1), int(used[i])) for i in worst])
         np.savez(out, Hcan=Hnew, status=status, far=far, used=used, off_before=off0,
-                 score_before=sc0, off_after=off1, score_after=sc1)
+                 score_before=sc0, off_after=off1, score_after=sc1, nbtn=nbtn, live=live)
 
 
 if __name__ == '__main__':
