@@ -228,8 +228,9 @@ def main(argv=None):
         print(f'第 {ep + 1} 轮  训练 hm {agg.get("hm", 0):.3f} off {agg.get("off", 0):.3f}  |  验证 判定点 p50 {ev["dot_p50"]:.1f} '
               f'p90 {ev["dot_p90"]:.1f} px，按键 p50 {ev["key_p50"]:.1f} px，可见度 {ev["vis_acc"]:.0%}，画面类型 {ev["scene_acc"]:.0%}'
               f'  （{(time.time() - t0) / 60:.1f} 分钟）', flush=True)
-        if best is None or ev['dot_p50'] < best:
-            best = ev['dot_p50']
+        score = ev['dot_p50'] + 0.25 * ev['dot_p90']                  # 中位和 p90 一起看（只看中位会错过后面更稳的一轮）
+        if best is None or score < best:
+            best = score
             torch.save(dict(state=net.state_dict(), width=a.width, IN=IN, T=T), os.path.join(a.out, 'best.pt'))
         json.dump(rep, open(os.path.join(a.out, 'report.json'), 'w'), ensure_ascii=False, indent=1)
         if a.max_minutes and (time.time() - t0) / 60 > a.max_minutes:
@@ -238,7 +239,9 @@ def main(argv=None):
     ck = torch.load(os.path.join(a.out, 'best.pt'), map_location='cpu')
     net = M.build(ck['width']); net.load_state_dict(ck['state'])
     export_onnx(net, os.path.join(a.out, 'mvnet.onnx'))
-    print(f'最好一轮 判定点 p50 {best:.1f} px（1080 宽）-> {os.path.join(a.out, "mvnet.onnx")}', flush=True)
+    bi = min(rep, key=lambda r: r['val']['dot_p50'] + 0.25 * r['val']['dot_p90'])
+    print(f'最好一轮（第 {bi["epoch"]} 轮）判定点 p50 {bi["val"]["dot_p50"]:.1f} / p90 {bi["val"]["dot_p90"]:.1f} px（1080 宽）-> '
+          f'{os.path.join(a.out, "mvnet.onnx")}', flush=True)
 
 
 if __name__ == '__main__':
