@@ -280,6 +280,9 @@ def main(argv=None):
     argv = sys.argv[1:] if argv is None else argv
     if not argv:
         return choose_ui()
+    if argv[0] == 'live':                          # 实时模式：参数原样交给 live.py
+        import live
+        return live.main(argv[1:])
     if argv[0] == 'contrib-server':                # 参数原样交给接收服务
         import contrib_server
         return contrib_server.main(argv[1:])
@@ -365,6 +368,7 @@ def main(argv=None):
     sub.add_parser('check', help='环境检查')
     mt = sub.add_parser('metric', help='对成品跑独立稳定性指标')
     mt.add_argument('out_dir')
+    sub.add_parser('live', help='实时模式（测试版）：摄像头 / 采集卡 / 文件 -> 防抖或回正 -> OBS，声音画面一起延迟（maiig live --help）')
     ui = sub.add_parser('ui', help='打开终端界面')
     ui.add_argument('--default', choices=['ask', 'tui', 'web'], help='不带参数运行 maiig 时：每次都问 / 直接终端界面 / 直接网页界面')
     a = ap.parse_args(argv)

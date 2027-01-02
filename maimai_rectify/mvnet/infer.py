@@ -23,7 +23,10 @@ class Runner:
             import onnxruntime as ort
             want = ['CUDAExecutionProvider', 'DmlExecutionProvider', 'CoreMLExecutionProvider', 'CPUExecutionProvider']
             prov = [p for p in want if p in ort.get_available_providers()]
-            self.sess = ort.InferenceSession(path, providers=prov)
+            so = ort.SessionOptions()
+            if os.environ.get('MAIIG_ORT_THREADS'):                 # 实时模式留核给解码 / 编码
+                so.intra_op_num_threads = int(os.environ['MAIIG_ORT_THREADS'])
+            self.sess = ort.InferenceSession(path, sess_options=so, providers=prov)
             self.device = self.sess.get_providers()[0]
         else:
             import torch

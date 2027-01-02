@@ -307,3 +307,8 @@ python stabilize.py sdr.mp4 lockS.npz out_stab [--mode smooth|tripod] [--sigma 0
 - 出片前：量原片背景的相机运动 → 位姿换到“扣掉相机运动”的坐标里稳健平滑 → 放回。`POSE_FILTER_CAM=0` / `POSE_FILTER=0` 关闭。
 - `maiig contrib-server`、`--upload`、`maiig config contrib-url`（见 docs/contrib_server.md）。
 
+## v27：新视觉模型 mvnet、实时模式（测试版）
+
+- `maimai_rectify/mvnet/`：多帧输入（当前 + 前 2 帧），出 16 点、可见度、画面类型、按键在画面比例、整帧可靠度；由完整流程的输出自动生成训练片段；CUDA / ROCm / MPS / CPU 训练；ONNX 推理。
+- `maiig live 输入 [--delay 2] [--mode stab|screen|buttons|cabinet] [--out udp://127.0.0.1:23000]`：声画同一缓冲一起延迟；识别和渲染两线程；以相机运动为参照的平滑；补过的地方记录到 `*_events.jsonl`。
+- 声画同步测试：`ffmpeg lavfi` 生成每 2 秒闪白 + 哔声的视频，`maiig live ... --fast --out x.mp4` 后比较闪白帧和哔声起点。
