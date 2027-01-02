@@ -191,6 +191,7 @@ def main(argv=None):
     ap.add_argument('--device', default='auto'); ap.add_argument('--workers', type=int, default=2)
     ap.add_argument('--max-minutes', type=float, default=0, help='训练时长上限（0 = 不限）')
     ap.add_argument('--limit', type=int, default=0, help='只用前 N 个样本（试跑）')
+    ap.add_argument('--val-max', type=int, default=480, help='验证集最多用多少个片段')
     a = ap.parse_args(argv)
     import torch
     torch.manual_seed(0); random.seed(0)
@@ -202,6 +203,8 @@ def main(argv=None):
         tr, va = tr[:a.limit], va[:max(1, a.limit // 4)]
     if not va:                                                      # 没指定就留 10% 做验证（会偏乐观）
         random.shuffle(tr); k = max(1, len(tr) // 10); va, tr = tr[:k], tr[k:]
+    if len(va) > a.val_max:                                         # 验证集均匀抽一部分，省时间
+        va = [va[int(k)] for k in np.linspace(0, len(va) - 1, a.val_max)]
     dev = pick_device(a.device)
     print(f'设备 {dev}；训练 {len(tr)}，验证 {len(va)}（{",".join(sorted(val_src)) or "随机 10%"}）', flush=True)
     net = M.build(a.width).to(dev)

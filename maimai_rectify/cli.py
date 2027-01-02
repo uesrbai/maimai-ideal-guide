@@ -130,6 +130,22 @@ def cmd_model(a):
         if rc == 0:
             print(f'装到默认位置：maiig model install {os.path.join(a.out, "yolo", "weights", "best.pt")}')
         return rc
+    if a.mcmd == 'mv-data':
+        return subprocess.call([sys.executable, '-m', 'maimai_rectify.mvnet.data', a.out] + a.runs + ['--step', str(a.step)],
+                               cwd=os.path.dirname(here))
+    if a.mcmd == 'mv-train':
+        cmd = [sys.executable, '-m', 'maimai_rectify.mvnet.train', a.data, a.out, '--epochs', str(a.epochs), '--bs', str(a.batch),
+               '--val', a.val, '--device', a.device or 'auto', '--workers', str(a.workers)] + (['--max-minutes', str(a.max_minutes)] if a.max_minutes else [])
+        rc = subprocess.call(cmd, cwd=os.path.dirname(here))
+        if rc == 0:
+            print(f'装到默认位置：maiig model mv-install {os.path.join(a.out, "mvnet.onnx")}')
+        return rc
+    if a.mcmd == 'mv-install':
+        d = os.path.expanduser('~/.maiig/models')
+        os.makedirs(d, exist_ok=True)
+        shutil.copy(a.model, os.path.join(d, 'mvnet.onnx' if a.model.endswith('.onnx') else 'mvnet.pt'))
+        print(f'已安装：{d}（maiig live 和后续的快速模式会自动用它）')
+        return 0
     if a.mcmd == 'fetch-data':
         import kp_fetch
         kp_fetch.fetch(a.out)
@@ -345,6 +361,16 @@ def main(argv=None):
     m3 = msub.add_parser('install', help='把训练好的 kpnet.onnx 或 YOLO 的 best.pt 装到 ~/.maiig/models/')
     m3.add_argument('onnx')
     msub.add_parser('check', help='检查 GPU 和模型')
+    v1 = msub.add_parser('mv-data', help='新视觉模型 mvnet：由跑完完整流程的输出目录生成训练片段')
+    v1.add_argument('out'); v1.add_argument('runs', nargs='+'); v1.add_argument('--step', type=int, default=3)
+    v2 = msub.add_parser('mv-train', help='训练 mvnet（自动用 NVIDIA / AMD / Mac M 系列 / CPU）')
+    v2.add_argument('data'); v2.add_argument('out', nargs='?', default='maiig_mvnet')
+    v2.add_argument('--val', default='', help='不参加训练、只用来评估的视频（输出目录名，逗号分隔）')
+    v2.add_argument('--epochs', type=int, default=40); v2.add_argument('--batch', type=int, default=32)
+    v2.add_argument('--device', default=None); v2.add_argument('--workers', type=int, default=4)
+    v2.add_argument('--max-minutes', type=float, default=0)
+    v3 = msub.add_parser('mv-install', help='把训练好的 mvnet.onnx 装到 ~/.maiig/models/')
+    v3.add_argument('model')
     m6 = msub.add_parser('fetch-data', help='下载社区贡献的训练数据（Release dataset）合并成一个目录')
     m6.add_argument('out')
     ct = sub.add_parser('contribute', help='把一次运行的结果打成训练数据贡献包（默认只在本机生成；--upload 直接传给维护者）')

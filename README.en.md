@@ -189,7 +189,7 @@ maiig live "video=Capture Card:audio=Microphone" --device dshow       # Windows 
 - `--delay` is the overall delay in seconds and is yours to choose: 0.2 s can only smooth with past frames and shakes; **2 s (default)** already gives the smoothing its full window; longer brings nothing extra yet.
 - `--mode stab`: stabilize only, no model needed. `screen` / `buttons` / `cabinet`: rectify, needs the mvnet model (`~/.maiig/models/mvnet.onnx`, or `--model`).
 - Unreliable frames are filled from their neighbours, a briefly lost cabinet holds the last position, a long loss fades to the original picture (never black). These spots are logged in `*_events.jsonl`; `--mark` shows a small dot in the top-right corner.
-- The current mvnet is only a trial model (one video, 15 minutes), so rectification is not accurate enough yet; stabilization is ready to use.
+- Rectification accuracy depends on the mvnet model; to train it on your own machine (Mac / NVIDIA / AMD, no certificate needed) see [docs/mvnet_train.md](docs/mvnet_train.md) (Chinese). Stabilization is ready to use.
 
 ### Layouts and masks
 

@@ -188,7 +188,7 @@ maiig live "video=采集卡名:audio=麦克风名" --device dshow   # Windows �
 - `--delay` 整体延迟（秒），可以自己调：0.2 秒只能用过去的画面平滑，会抖；**2 秒（默认）** 平滑已经看全；更长目前没有额外好处。
 - `--mode stab`：只防抖，不需要模型。`screen` / `buttons` / `cabinet`：回正，需要 mvnet 模型（`~/.maiig/models/mvnet.onnx`，或 `--model`）。
 - 识别不可靠的帧用前后帧补，短暂找不到机台保持上一帧，长时间找不到淡出到原画面（不黑屏）；这些地方记在 `*_events.jsonl`，`--mark` 会在右上角用小圆点标出来。
-- 现在的 mvnet 只是试训的（一段视频、15 分钟），回正的精度还不够；防抖可以直接用。
+- 回正的精度取决于 mvnet 模型；在自己电脑上训练（Mac / NVIDIA / AMD，不需要证书）见 [docs/mvnet_train.md](docs/mvnet_train.md)。防抖可以直接用。
 
 ### 版式与蒙版
 
