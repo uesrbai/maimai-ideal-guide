@@ -312,3 +312,10 @@ python stabilize.py sdr.mp4 lockS.npz out_stab [--mode smooth|tripod] [--sigma 0
 - `maimai_rectify/mvnet/`：多帧输入（当前 + 前 2 帧），出 16 点、可见度、画面类型、按键在画面比例、整帧可靠度；由完整流程的输出自动生成训练片段；CUDA / ROCm / MPS / CPU 训练；ONNX 推理。
 - `maiig live 输入 [--delay 2] [--mode stab|screen|buttons|cabinet] [--out udp://127.0.0.1:23000]`：声画同一缓冲一起延迟；识别和渲染两线程；以相机运动为参照的平滑；补过的地方记录到 `*_events.jsonl`。
 - 声画同步测试：`ffmpeg lavfi` 生成每 2 秒闪白 + 哔声的视频，`maiig live ... --fast --out x.mp4` 后比较闪白帧和哔声起点。
+
+## v28：mvnet 正式训练并随代码发布、匿名使用统计
+
+- mvnet 用 6 段视频训练 88 分钟（CPU），IMG_5142 留作验证：判定点 p50 1.6 / p90 4.9 px；实时回正和离线锁定差 p50 3.6 / p95 6.2 px。模型放在 `maimai_rectify/assets/mvnet.onnx`。
+- `maiig model mv-data / mv-train / mv-install`；在自己电脑训练见 docs/mvnet_train.md。
+- 匿名使用统计：`telemetry.py` + 服务端 `/api/t`、`/admin/stats`；`maiig config telemetry on|off|show`。
+- 有退路的步骤退出码 2 时不再重试。

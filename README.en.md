@@ -313,6 +313,9 @@ maiig processes videos on your own computer and **does not send videos, frames o
 - **Downloads**: installing / updating the program and models from GitHub and PyPI, and downloading a web video when you paste its link.
 - **Contributions / analysis packs**: a pack is sent only when you click "Send to the maintainer" (or use `--upload`) and confirm; it goes to the project maintainer's server (not public).
   Or you submit it in a GitHub issue yourself (public). maiig never uploads automatically. How the maintainer runs the inbox: [docs/contrib_server.md](docs/contrib_server.md) (Chinese).
+- **Anonymous usage statistics (optional, off by default)**: you are asked once at first start, and nothing is sent unless you agree. Only version, OS, language, which feature and route, success or the failing step, rough ranges of time taken and video length / resolution, and a random install ID (created only after you agree, deleted when you turn it off) are sent;
+  never videos or frames, file names or paths, URLs, user or computer names. Turn it off any time: `maiig config telemetry off` or the web page "Environment & updates"; `maiig config telemetry show` shows what is sent, and what has been sent is kept in `~/.maiig/telemetry_sent.jsonl`.
+  With no statistics address configured nothing is sent and nobody is asked.
 - **The web interface** only opens on this computer by default; only when you start it with `--host 0.0.0.0` can people on your network with the token reach it.
 
 ## Code signing

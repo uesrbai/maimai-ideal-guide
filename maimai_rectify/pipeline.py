@@ -180,6 +180,21 @@ def ffprobe_info(video):
         return {}
 
 
+def _tel_run(video, be, modes, layout, ok, failed_step, seconds, retried):
+    """匿名使用统计：这次出片的概况（用户同意过才发，只发档位）。"""
+    try:
+        import telemetry as tel
+        if tel.state() is not True:
+            return
+        info = ffprobe_info(video)
+        short = min(info.get('width') or 0, info.get('height') or 0)
+        tel.event('run', backend=be, outputs=list(modes), layout=layout, ok=ok, failed_step=failed_step or '',
+                  elapsed=tel.bucket_minutes(seconds), video_len=tel.bucket_minutes(info.get('duration')),
+                  short_side=tel.bucket_side(short), retries=retried)
+    except Exception:
+        pass
+
+
 def sdr_cmd(video, out):
     info = ffprobe_info(video)
     hdr = info.get('transfer') in ('arib-std-b67', 'smpte2084')
@@ -355,6 +370,9 @@ def rebuild_template(sdr, track_npz, out_png):
     return out_png
 
 
+FALLBACK_KEYS = ('calibrate', 'calibrate2', 'ringfix', 'reloc')   # 有退路的可选步骤；它们退出码 2 = “算法没成功”，不是崩溃
+
+
 def fallback(step, out_dir):
     """可选步骤失败时的退路：沿用上一步的结果，流水线照常往下走。"""
     W = os.path.join(out_dir, 'work')
@@ -436,6 +454,7 @@ def run(video, out_dir, modes=('stab', 'cabinet', 'screen'), force=False, only=N
     steps = build_steps(video, out_dir, modes, view_w, layout, media, be, song_screen)
     on_step = on_step or (lambda *a: None)
     t_all = time.time()
+    retried = [0]
     state = dict(video=video, backend=be, modes=list(modes), started=time.strftime('%Y-%m-%d %H:%M:%S'), steps={})
     if redo_after_sdr or not prev_state:          # 先记下路线，中途中断再跑时不会误判
         json.dump(dict(prev_state, backend=be), open(os.path.join(out_dir, 'work', 'state.json'), 'w'), ensure_ascii=False, indent=1)
@@ -566,7 +585,10 @@ def run(video, out_dir, modes=('stab', 'cabinet', 'screen'), force=False, only=N
                 stopped = cancel is not None and cancel.is_set()
                 if ok_now or stopped or attempt >= retries:
                     break
+                if rc == 2 and st.key in FALLBACK_KEYS:         # 确定性的“没成功”：重试结果一样，直接走退路
+                    break
                 attempt += 1
+                retried[0] += 1
                 wait = 5 * attempt
                 log(f'[重试] {st.title}：失败了（退出码 {rc}），{wait} 秒后自动重试（第 {attempt}/{retries} 次）')
                 on_step(st.key, 'progress', _t('retry_now', w=wait, a=attempt, n=retries))
@@ -615,6 +637,9 @@ def run(video, out_dir, modes=('stab', 'cabinet', 'screen'), force=False, only=N
         if 'fail' in res.values():
             stop_tick.set()
             json.dump(state, open(os.path.join(out_dir, 'work', 'state.json'), 'w'), ensure_ascii=False, indent=1)
+            if not only:
+                _tel_run(video, be, modes, layout, False, next(k for k, v in res.items() if v == 'fail'),
+                         time.time() - t_all, retried[0])
             return False, {}
         i += len(batch)
     stop_tick.set()
@@ -625,6 +650,8 @@ def run(video, out_dir, modes=('stab', 'cabinet', 'screen'), force=False, only=N
         REPO_URL = 'https://github.com/uesrbai/maimai-ideal-guide'
     log(f'完成，用时 {state["seconds"] // 60} 分 {state["seconds"] % 60} 秒。maimai-ideal-guide：{REPO_URL}')
     json.dump(state, open(os.path.join(out_dir, 'work', 'state.json'), 'w'), ensure_ascii=False, indent=1)
+    if not only:
+        _tel_run(video, be, modes, layout, True, '', state['seconds'], retried[0])
     results = {}
     for m in modes:
         d = os.path.join(out_dir, m)

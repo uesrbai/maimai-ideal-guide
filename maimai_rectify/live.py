@@ -596,6 +596,13 @@ def run(a, log=print):
                  scale=w / w0)                                           # 处理用的画面 / 原输入（--max-height 缩小过）
     tot = {k: sum(e['end'] - e['start'] for e in evs if e['kind'] == k) for k in EV_NAMES}
     speed = min(n_in / max(1e-6, t_est), n_out / max(1e-6, t_emit)) if n_out else 0
+    try:
+        import telemetry as tel
+        tel.event('live', wait=True, mode=mode, delay=tel.bucket_delay(a.delay), video_len=tel.bucket_minutes(n_out / fps),
+                  speed='realtime' if speed >= fps else 'slow', short_side=tel.bucket_side(min(w0, h)),
+                  backend=('mvnet' if est else 'none'))
+    except Exception:
+        pass
     log(i18n.t('live_done', n=n_out, t=f'{n_out / fps:.1f}', p=f'{speed:.0f}',
                d=f'{np.median(lat) if lat else 0:.2f}', ev=len(evs), path=ev_path))
     for k, v in tot.items():

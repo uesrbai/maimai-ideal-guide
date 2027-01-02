@@ -587,3 +587,9 @@ python stabilize.py sdr.mp4 lockJ.npz out_stab
 - **模型随代码发布**（用户决定放进仓库，不用 Release）：`maimai_rectify/assets/mvnet.onnx`（1 MB）+ `mvnet.json`（训练数据、验证数字）。`maiig live` 找模型的顺序：`MAIIG_MVNET` → `~/.maiig/models/mvnet.onnx` → 自带的。
   因为人人都有模型了，`maiig live` 默认就是回正；没装 onnxruntime 时自动退回只防抖（不崩）。干净用户目录下测过能自动用上自带模型。
   自动更新也认 `mvnet.onnx`（以后要用 Release `models` 发布时：`tools/publish_model.sh mvnet.onnx`，这个会话不能建 Release，要在网页上建）。以后重新训练直接覆盖这个文件（每次仓库多存约 1 MB）。
+- **匿名使用统计（用户要求：不能太刻意、必须用户同意）**：`maimai_rectify/telemetry.py`（客户端，只用标准库）+ `contrib_server.py` 的 `/api/t` 和 `/admin/stats`。
+  - 默认关；第一次交互启动（`maiig` / `maiig ui` / `maiig web` / `maiig live`，有终端时）问一次，回车 = 不分享；网页界面右下角卡片问一次；“环境与更新”页和 `maiig config telemetry on|off|show` 随时改。没设 `CONTRIB_URL`（或 contrib-url）时不问也不发。容器里 `MAIIG_TELEMETRY=off`。
+  - 只发白名单字段，数值取档位；安装编号同意后才生成，关掉即删。事件先落盘队列再后台发，退出时最多等 1.5 秒，没发出去的下次一起发。
+  - 事件：每日一次 start（带显卡类型）、每个命令（--help 不算）、run 结束（路线、成品、版式（自定义版式只记 custom）、成败 / 失败步骤、耗时 / 视频时长 / 分辨率档位、重试次数）、live 结束。
+  - 本机端到端测过：没问过 → 不发；同意 → start / compose / mark / run / live 都到了；关掉 → 不再发、编号清空；非法事件被丢弃；错误管理口令 403；网页卡片和设置行用浏览器点过。
+- **流水线重试改进**：有退路的步骤（calibrate、calibrate2、ringfix、reloc）退出码 2 表示“算法没成功”，重试结果一样，现在直接走退路不重试（6 秒短片段 7.x 分钟 → 4 分 36 秒）。

@@ -539,13 +539,40 @@ async function viewEnv() {
     <div class="kv"><span>${esc(T('cpu'))}</span><span>${esc(T('cores', { n: INFO.cores }))}</span></div>
     ${INFO.gpu.map((g) => `<div class="kv"><span>${esc(g.name)}</span><span style="color:${g.ok ? 'var(--ok)' : '#868e96'};white-space:normal;text-align:right">${esc(g.info)}</span></div>`).join('')}
     <div class="kv"><span>${esc(T('out_base'))}</span><span style="word-break:break-all;white-space:normal">${esc(INFO.out_base)}</span></div>
+    <div class="kv"><span>${esc(T('tel_row'))}</span><span style="white-space:normal;text-align:right">${esc(telState())}
+      ${INFO.telemetry && INFO.telemetry.url ? `<button class="btn" id="b-tel" style="margin-left:8px">${esc(T(INFO.telemetry.state ? 'tel_turn_off' : 'tel_turn_on'))}</button>` : ''}
+      <a href="#" id="tel-what" style="margin-left:8px">${esc(T('tel_what'))}</a></span></div>
+    <pre id="tel-pre" hidden style="background:var(--bg2,#fafafa);padding:8px;font-size:12px;overflow:auto">${esc((INFO.telemetry || {}).preview || '')}</pre>
     <div class="kv"><span>${esc(T('update'))}</span><span style="white-space:normal">${INFO.update.length ? esc(INFO.update.join('；')) : esc(T('up_to_date'))}</span></div>
     <div style="display:flex;flex-wrap:wrap;gap:8px;margin-top:14px">
       <button class="btn btn-p" id="b-up">${esc(T('check_update'))}</button>
       <button class="btn btn-danger" id="b-quit">${esc(T('quit'))}</button></div>
     <div class="sub" id="env-msg" style="margin-top:8px">${esc(T('quit_note'))}</div></div>`;
+  $('#tel-what').onclick = (e) => { e.preventDefault(); $('#tel-pre').hidden = !$('#tel-pre').hidden; };
+  if ($('#b-tel')) $('#b-tel').onclick = async () => { INFO.telemetry = await api('api/telemetry', { on: !INFO.telemetry.state }); viewEnv(); };
   $('#b-up').onclick = async () => { $('#env-msg').textContent = T('updating'); try { const d = await api('api/update', {}); $('#env-msg').textContent = d.log.join('；') + T('update_after'); } catch (e) { $('#env-msg').textContent = e.message; } };
   $('#b-quit').onclick = async () => { if (!confirm(T('confirm_quit'))) return; await api('api/shutdown', {}).catch(() => {}); document.body.innerHTML = `<div class="empty" style="margin-top:20vh"><b>${esc(T('quitted'))}</b><div>${esc(T('quitted_sub'))}</div></div>`; };
+}
+function telState() {
+  const t = INFO.telemetry || {};
+  if (!t.url) return T('tel_off') + ' ' + T('tel_nourl');
+  return t.state ? T('tel_on') : (t.state === false ? T('tel_off') : T('tel_unset'));
+}
+function telBanner() {
+  const t = INFO && INFO.telemetry;
+  if (!t || !t.ask || document.getElementById('tel-banner')) return;
+  const d = document.createElement('div');
+  d.id = 'tel-banner'; d.className = 'panel';
+  d.style.cssText = 'position:fixed;right:18px;bottom:18px;max-width:420px;z-index:50;box-shadow:0 4px 18px rgba(0,0,0,.12)';
+  d.innerHTML = `<div class="panel-b"><b>${esc(T('tel_title'))}</b><div class="sub" style="margin:6px 0 10px">${esc(T('tel_body'))}</div>
+    <pre id="tb-pre" hidden style="font-size:11px;max-height:180px;overflow:auto">${esc(t.preview || '')}</pre>
+    <div style="display:flex;gap:8px;align-items:center"><button class="btn btn-p" id="tb-yes">${esc(T('tel_yes'))}</button>
+    <button class="btn" id="tb-no">${esc(T('tel_no'))}</button><a href="#" id="tb-what" style="margin-left:auto">${esc(T('tel_what'))}</a></div></div>`;
+  document.body.appendChild(d);
+  const done = async (on) => { INFO.telemetry = await api('api/telemetry', { on }).catch(() => INFO.telemetry); d.innerHTML = on ? `<div class="panel-b">${esc(T('tel_thanks'))}</div>` : ''; setTimeout(() => d.remove(), on ? 3000 : 0); };
+  $('#tb-yes').onclick = () => done(true);
+  $('#tb-no').onclick = () => done(false);
+  $('#tb-what').onclick = (e) => { e.preventDefault(); $('#tb-pre').hidden = !$('#tb-pre').hidden; };
 }
 function viewHelp() {
   main.innerHTML = `<div class="wrap"><div class="head"><h1>${esc(T('nav_help'))}</h1></div><div class="panel"><div class="panel-b" style="max-width:760px">${T('help_html')}
@@ -567,4 +594,5 @@ function viewHelp() {
   if (location.search.includes('token=')) history.replaceState(null, '', location.pathname + location.hash);
   applyStatic();
   route();
+  telBanner();
 })();

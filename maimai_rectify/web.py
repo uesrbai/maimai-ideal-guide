@@ -289,7 +289,14 @@ class App:
             vs, newv = f'v{__version__}', None
         return dict(lang=i18n.get_lang(), langs=i18n.LANGS, version=__version__, version_str=vs, new_version=newv, repo=REPO_URL, cores=parallel.jobs(), gpu=gpu, out_base=self.mgr.out_base,
                     local=self.local_only, update=updater.describe(upd) if (upd.get('code') or upd.get('models')) else [],
-                    home=os.path.expanduser('~'))
+                    home=os.path.expanduser('~'), telemetry=self._tel())
+
+    def _tel(self):
+        try:
+            import telemetry as tel
+            return dict(state=tel.state(), ask=tel.should_ask(), url=tel.endpoint(), preview=tel.preview())
+        except Exception:
+            return dict(state=False, ask=False, url='', preview='')
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -599,6 +606,10 @@ class Handler(BaseHTTPRequestHandler):
             except ValueError:
                 return self._err(400, 'zh / ja / en')
             return self._send(200, dict(ok=True, lang=i18n.get_lang()))
+        if path == '/api/telemetry':
+            import telemetry as tel
+            tel.set_enabled(bool(data.get('on')))
+            return self._send(200, self.app._tel())
         if path == '/api/update':
             return self._update()
         if path == '/api/shutdown':

@@ -292,10 +292,26 @@ def choose_ui():
     return open_tui()
 
 
+def _telemetry(cmd, interactive):
+    """匿名使用统计：交互启动时问一次（默认不同意），同意过的记一下用了哪个功能。出错不影响任何功能。"""
+    try:
+        import telemetry as tel
+        if interactive:
+            tel.ask_terminal()
+        tel.daily_start()
+        if cmd in tel.FEATURES and cmd not in ('run', 'live'):      # run / live 结束时自己记（带结果）
+            tel.event(cmd)
+    except Exception:
+        pass
+
+
 def main(argv=None):
     argv = sys.argv[1:] if argv is None else argv
     if not argv:
+        _telemetry('ui', True)
         return choose_ui()
+    if not ({'-h', '--help', '--version'} & set(argv)):
+        _telemetry(argv[0], argv[0] in ('ui', 'web', 'live'))
     if argv[0] == 'live':                          # 实时模式：参数原样交给 live.py
         import live
         return live.main(argv[1:])
@@ -338,8 +354,8 @@ def main(argv=None):
     mk.add_argument('--no-browser', action='store_true')
     cs = sub.add_parser('contrib-server', help='（维护者用）数据包接收服务：用户直接上传贡献包 / 分析包')
     cs.add_argument('rest', nargs=argparse.REMAINDER)
-    cf = sub.add_parser('config', help='设置：contrib-url / contrib-key（数据包直传的地址和口令）')
-    cf.add_argument('name', choices=['contrib-url', 'contrib-key', 'show'])
+    cf = sub.add_parser('config', help='设置：contrib-url / contrib-key（数据包直传的地址和口令）、telemetry on|off（匿名使用统计）')
+    cf.add_argument('name', choices=['contrib-url', 'contrib-key', 'telemetry', 'show'])
     cf.add_argument('value', nargs='?')
     pk = sub.add_parser('pack', help='打包分析包')
     pk.add_argument('--upload', action='store_true', help='生成后直接上传到维护者的接收服务（会先问你）')
@@ -415,6 +431,19 @@ def main(argv=None):
         p = marker.pack(a.out_dir, a.output)
         if a.upload:
             return upload_cli(p, 'analysis')
+        return 0
+    if a.cmd == 'config' and a.name == 'telemetry':
+        import telemetry as tel
+        from i18n import t
+        if a.value in ('on', 'off'):
+            tel.set_enabled(a.value == 'on')
+        st = tel.state()
+        print(t('tel_status', x=t('tel_st_on') if st else (t('tel_st_off') if st is False else t('tel_st_unset')),
+                url=tel.endpoint() or t('tel_no_url')))
+        print(t('tel_what'))
+        print(tel.preview())
+        if os.path.exists(tel.SENT):
+            print(t('tel_sent_log', p=tel.SENT))
         return 0
     if a.cmd == 'config':
         import updater

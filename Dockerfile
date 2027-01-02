@@ -22,6 +22,7 @@ ENV PYTHONUNBUFFERED=1 \
     HOME=/data/home \
     MAIIG_OUT=/data/maiig_out \
     MAIIG_AUTO_UPDATE=off \
+    MAIIG_TELEMETRY=off \
     CONTRIB_FACE_MODEL=/app/models/face_detection_yunet_2023mar.onnx
 VOLUME /data
 EXPOSE 8765 8780

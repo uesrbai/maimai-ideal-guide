@@ -17,6 +17,9 @@ python -m maimai_rectify.cli contrib-server --dir /srv/maiig_inbox --port 8780 -
 - 默认只听 `127.0.0.1`，由前面的 nginx / Caddy / frp 提供 HTTPS 和域名；直接对外加 `--host 0.0.0.0`（不推荐，没有 HTTPS）。
 - `--key`：上传口令。会写进客户端发给所有用户，所以**不是秘密**，只用来挡掉随手的扫描和垃圾请求。
 - `--admin-token`：管理口令，**要保密**。浏览器打开 `https://你的域名/admin?token=管理口令` 看收到的包、下载。
+- 同一个服务也接收**匿名使用统计**（`POST /api/t`，客户端用户同意后才发；不要口令，每个 IP 每天最多 500 条，IP 不存），
+  存在收件箱目录的 `telemetry.db`（SQLite）。看统计：`https://你的域名/admin/stats?token=管理口令`（活跃安装数、版本、系统、功能使用、出片成功率和失败在哪一步、实时模式）。
+  地址填进 `CONTRIB_URL` 以后，客户端第一次启动时才会问用户要不要分享。
 - 限制：单个包 60 MB；每个 IP 每天 20 次；收件箱总共 20 GB（在 `contrib_server.py` 开头改）。
 
 收件箱目录：

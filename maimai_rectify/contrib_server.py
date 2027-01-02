@@ -93,7 +93,102 @@ def _review(inbox, m):
     inbox.save_meta(m)
 
 
-def make_handler(inbox, key, admin_token):
+TEL_FEATURES = ('start', 'run', 'web', 'live', 'compose', 'mark', 'pack', 'contribute', 'update', 'ui', 'model')
+TEL_PER_IP_DAY = 500
+
+
+class Stats:
+    """匿名使用统计（客户端用户同意后才发）：存 SQLite，不存 IP。"""
+
+    def __init__(self, root):
+        import sqlite3
+        self.db = sqlite3.connect(os.path.join(root, 'telemetry.db'), check_same_thread=False)
+        self.db.execute('CREATE TABLE IF NOT EXISTS ev (ts INTEGER, day TEXT, id TEXT, e TEXT, v TEXT, os TEXT, lang TEXT, cores TEXT, p TEXT)')
+        self.db.execute('CREATE INDEX IF NOT EXISTS ev_day ON ev(day)')
+        self.db.commit()
+        self.lock = threading.Lock()
+        self.ipc = {}
+
+    def allow(self, ip, n):
+        day = time.strftime('%Y-%m-%d')
+        k = (ip, day)
+        with self.lock:
+            if len(self.ipc) > 100000:
+                self.ipc.clear()
+            self.ipc[k] = self.ipc.get(k, 0) + n
+            return self.ipc[k] <= TEL_PER_IP_DAY
+
+    def add(self, events):
+        now = int(time.time())
+        rows = []
+        for e in events[:60]:
+            if not isinstance(e, dict):
+                continue
+            iid, name = str(e.get('id', '')), str(e.get('e', ''))
+            if not re.fullmatch(r'[0-9a-f]{32}', iid) or name not in TEL_FEATURES:
+                continue
+            p = e.get('p') if isinstance(e.get('p'), dict) else {}
+            pj = json.dumps(p, ensure_ascii=False)[:1000]
+            t = e.get('t') if isinstance(e.get('t'), int) and abs(e.get('t') - now) < 3 * 86400 else now
+            rows.append((t, time.strftime('%Y-%m-%d', time.gmtime(t)), iid, name, str(e.get('v', ''))[:24], str(e.get('os', ''))[:24],
+                         str(e.get('lang', ''))[:8], str(e.get('cores', ''))[:8], pj))
+        with self.lock:
+            self.db.executemany('INSERT INTO ev VALUES (?,?,?,?,?,?,?,?,?)', rows)
+            self.db.commit()
+        return len(rows)
+
+    def q(self, sql, args=()):
+        with self.lock:
+            return self.db.execute(sql, args).fetchall()
+
+    def page(self):
+        now = int(time.time())
+        since = lambda d: now - d * 86400
+        act = {d: self.q('SELECT COUNT(DISTINCT id) FROM ev WHERE ts >= ?', (since(d),))[0][0] for d in (1, 7, 30)}
+        total = self.q('SELECT COUNT(DISTINCT id) FROM ev')[0][0]
+        s30 = since(30)
+        latest = self.q('SELECT id, v, os, lang, cores FROM ev WHERE ts >= ? ORDER BY ts', (s30,))
+        last = {}
+        for iid, v, os_, lang, cores in latest:
+            last[iid] = (v, os_, lang, cores)
+        def dist(idx):
+            c = {}
+            for t in last.values():
+                c[t[idx]] = c.get(t[idx], 0) + 1
+            return sorted(c.items(), key=lambda x: -x[1])
+        gpu = {}
+        for (pj,) in self.q("SELECT p FROM ev WHERE e = 'start' AND ts >= ?", (s30,)):
+            g = json.loads(pj or '{}').get('gpu', '?'); gpu[g] = gpu.get(g, 0) + 1
+        feats = self.q('SELECT e, COUNT(*), COUNT(DISTINCT id) FROM ev WHERE ts >= ? GROUP BY e ORDER BY 2 DESC', (s30,))
+        runs = [json.loads(pj or '{}') for (pj,) in self.q("SELECT p FROM ev WHERE e = 'run' AND ts >= ?", (s30,))]
+        ok = sum(1 for r in runs if r.get('ok'))
+        def cnt(key, rows, listy=False):
+            c = {}
+            for r in rows:
+                vals = r.get(key) or [] if listy else [r.get(key)]
+                for x in (vals if listy else vals):
+                    if x not in (None, ''):
+                        c[x] = c.get(x, 0) + 1
+            return sorted(c.items(), key=lambda x: -x[1])
+        lives = [json.loads(pj or '{}') for (pj,) in self.q("SELECT p FROM ev WHERE e = 'live' AND ts >= ?", (s30,))]
+        tbl = lambda title, rows, heads: (f'<h2>{html.escape(title)}</h2><table><tr>' + ''.join(f'<th>{h}</th>' for h in heads) + '</tr>' +
+                                           ''.join('<tr>' + ''.join(f'<td>{html.escape(str(x))}</td>' for x in r) + '</tr>' for r in rows) + '</table>')
+        body = (f'<h1>maiig 使用统计</h1><p>只统计同意分享的用户；IP 不存。活跃安装：今天（24 小时）{act[1]}，7 天 {act[7]}，30 天 {act[30]}，累计 {total}。</p>'
+                + tbl('版本（30 天内各安装最后一次用的）', dist(0), ['版本', '安装数'])
+                + tbl('系统', dist(1), ['系统', '安装数']) + tbl('界面语言', dist(2), ['语言', '安装数'])
+                + tbl('CPU 核数', dist(3), ['核数', '安装数']) + tbl('显卡（每日启动）', sorted(gpu.items(), key=lambda x: -x[1]), ['类型', '次数'])
+                + tbl('功能使用（30 天）', feats, ['功能', '次数', '安装数'])
+                + f'<h2>出片（30 天）</h2><p>{len(runs)} 次，成功 {ok}（{(ok / len(runs) * 100 if runs else 0):.0f}%）</p>'
+                + tbl('失败在哪一步', cnt('failed_step', [r for r in runs if not r.get('ok')]), ['步骤', '次数'])
+                + tbl('路线', cnt('backend', runs), ['路线', '次数']) + tbl('成品', cnt('outputs', runs, True), ['成品', '次数'])
+                + tbl('耗时', cnt('elapsed', runs), ['档位', '次数']) + tbl('视频时长', cnt('video_len', runs), ['档位', '次数'])
+                + tbl('分辨率（短边）', cnt('short_side', runs), ['档位', '次数'])
+                + tbl('实时模式', cnt('mode', lives), ['模式', '次数']) + tbl('实时延迟', cnt('delay', lives), ['档位', '次数']))
+        return ('<!doctype html><meta charset=utf-8><title>maiig 使用统计</title><style>body{font:14px sans-serif;margin:24px;max-width:900px}'
+                'td,th{border-bottom:1px solid #ddd;padding:4px 10px;text-align:left}h2{margin-top:28px;font-size:16px}</style>' + body)
+
+
+def make_handler(inbox, key, admin_token, stats=None):
     class H(BaseHTTPRequestHandler):
         server_version = 'maiig-contrib/1'
 
@@ -123,6 +218,10 @@ def make_handler(inbox, key, admin_token):
                 if not meta:
                     return self._send(404, dict(error='没有这个包'))
                 return self._send(200, {k: meta.get(k) for k in ('id', 'kind', 'status', 'review', 'time', 'size')})
+            if u.path == '/admin/stats':
+                if not admin_token or q.get('token', [''])[0] != admin_token:
+                    return self._send(403, dict(error='需要管理口令'))
+                return self._send(200, stats.page() if stats else '没有统计', 'text/html; charset=utf-8')
             if u.path in ('/admin', '/admin/file'):
                 if not admin_token or q.get('token', [''])[0] != admin_token:
                     return self._send(403, dict(error='需要管理口令'))
@@ -140,13 +239,27 @@ def make_handler(inbox, key, admin_token):
                     for m_ in inbox.all_meta())
                 page = (f"<!doctype html><meta charset=utf-8><title>maiig 收件箱</title><style>body{{font:14px sans-serif;margin:24px}}"
                         f"td,th{{border-bottom:1px solid #ddd;padding:4px 8px;text-align:left}}</style><h1>maiig 收件箱</h1>"
-                        f"<p>已用 {inbox.used() / 1e9:.2f} GB / {QUOTA_BYTES / 1e9:.0f} GB</p><table><tr><th>时间</th><th>类型</th><th>状态</th>"
+                        f"<p>已用 {inbox.used() / 1e9:.2f} GB / {QUOTA_BYTES / 1e9:.0f} GB · <a href='/admin/stats?token={urllib.parse.quote(admin_token)}'>使用统计</a></p><table><tr><th>时间</th><th>类型</th><th>状态</th>"
                         f"<th>大小</th><th>文件名</th><th>版本</th><th>审查</th><th></th></tr>{rows}</table>")
                 return self._send(200, page, 'text/html; charset=utf-8')
             return self._send(404, dict(error='not found'))
 
         def do_POST(self):
             u = urllib.parse.urlparse(self.path)
+            if u.path == '/api/t' and stats is not None:        # 匿名使用统计（不要口令；小、限频）
+                n = int(self.headers.get('Content-Length') or 0)
+                if n <= 0 or n > 64 * 1024:
+                    return self._send(413, dict(error='too large'))
+                try:
+                    d = json.loads(self.rfile.read(n) or b'{}')
+                    evs = d.get('events') if isinstance(d, dict) else None
+                    if not isinstance(evs, list):
+                        raise ValueError
+                except Exception:
+                    return self._send(400, dict(error='bad json'))
+                if not stats.allow(self._ip(), len(evs)):
+                    return self._send(429, dict(error='too many'))
+                return self._send(200, dict(ok=True, stored=stats.add(evs)))
             if u.path != '/api/upload':
                 return self._send(404, dict(error='not found'))
             q = urllib.parse.parse_qs(u.query)
@@ -208,7 +321,7 @@ def main(argv=None):
     ap.add_argument('--admin-token', default=os.environ.get('MAIIG_ADMIN_TOKEN', ''), help='/admin 页面的管理口令')
     a = ap.parse_args(argv)
     inbox = Inbox(a.dir)
-    srv = ThreadingHTTPServer((a.host, a.port), make_handler(inbox, a.key, a.admin_token))
+    srv = ThreadingHTTPServer((a.host, a.port), make_handler(inbox, a.key, a.admin_token, Stats(inbox.root)))
     srv.daemon_threads = True
     print(f'maiig 数据包接收服务：http://{a.host}:{a.port}/  收件箱 {inbox.root}'
           f'{"（要上传口令）" if a.key else "（没设上传口令）"}{"" if a.admin_token else "；没设 --admin-token，/admin 页面关闭"}', flush=True)
