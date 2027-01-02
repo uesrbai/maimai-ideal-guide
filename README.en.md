@@ -187,7 +187,7 @@ maiig live "video=Capture Card:audio=Microphone" --device dshow       # Windows 
 
 - OBS: add a Media Source, untick "Local File", enter `udp://127.0.0.1:23000`, input format `mpegts`. Audio is included, no sync offset needed. You can also push with `--out srt://…` / `rtmp://…`, or record with `--out file.mp4`.
 - `--delay` is the overall delay in seconds and is yours to choose: 0.2 s can only smooth with past frames and shakes; **2 s (default)** already gives the smoothing its full window; longer brings nothing extra yet.
-- `--mode stab`: stabilize only, no model needed. `screen` / `buttons` / `cabinet`: rectify, needs the mvnet model (`~/.maiig/models/mvnet.onnx`, or `--model`).
+- `--mode stab`: stabilize only, no model needed. `screen` / `buttons` / `cabinet`: rectify with the mvnet model: one ships with the program (`maimai_rectify/assets/mvnet.onnx`, trained on 4 real and 2 pseudo videos); `~/.maiig/models/mvnet.onnx` or `--model` swaps in your own; needs onnxruntime, otherwise it stabilizes only.
 - Unreliable frames are filled from their neighbours, a briefly lost cabinet holds the last position, a long loss fades to the original picture (never black). These spots are logged in `*_events.jsonl`; `--mark` shows a small dot in the top-right corner.
 - Rectification accuracy depends on the mvnet model; to train it on your own machine (Mac / NVIDIA / AMD, no certificate needed) see [docs/mvnet_train.md](docs/mvnet_train.md) (Chinese). Stabilization is ready to use.
 
@@ -295,7 +295,7 @@ Done and validated on offline data (training-set frames, pseudo-videos, simulati
 | Outer buttons deformed | The automatic pipeline now corrects the key-ring offset (ringfix); on the pseudo-video the offset went from 0.13 to 0.006 ring radii |
 | Real oblique video (IMG_5142) | All three outputs on the full clip; stabilized high-frequency shake p95 0.42 → 0.25 px (independent metric); about 26 minutes on 4 cores for a 2.4-minute clip |
 | Multi-core | Locking, rendering and stabilization run frame-parallel, bit-identical to single-core; about 1.8× faster end to end on 4 cores |
-| Live mode (beta) | Audio/video sync: in a flash + beep test the output offsets match the input to the millisecond; on a 4-core CPU stabilize-only runs at 76 fps and rectify at 30 fps (just enough for 30 fps video); stabilize-only high-frequency shake p95 0.15 → 0.04 px; rectify with the trial model differs from the offline lock by p50 7 / p95 17 px |
+| Live mode (beta) | Audio/video sync: in a flash + beep test the output offsets match the input to the millisecond; on a 4-core CPU stabilize-only runs at 76 fps and rectify at 30 fps (just enough for 30 fps video); stabilize-only high-frequency shake p95 0.15 → 0.04 px; rectify (bundled model, 2 s delay) differs from the offline lock by p50 3.6 / p95 6.2 px |
 
 **Not done yet**: full-length acceptance on original clips other than IMG_5142 (IMG_5575 not run yet); a note (tap/hold/star) detector for positioning aid; global stabilization for segments where the screen cannot be locked; dynamic zoom; lens undistortion for action cameras; real 360° footage.
 

@@ -186,6 +186,8 @@ S = {
     'live_noinput': ('读不到输入：{x}', '入力を読めません：{x}', 'Cannot read the input: {x}'),
     'live_nomodel': ('没有 mvnet 模型（~/.maiig/models/mvnet.onnx），回正用不了，先只防抖', 'mvnet モデルがないため補正は使えません。手ぶれ補正のみ行います',
                      'No mvnet model (~/.maiig/models/mvnet.onnx): rectification is unavailable, stabilizing only'),
+    'live_noort': ('回正要 onnxruntime（pip install onnxruntime），先只防抖', '補正には onnxruntime が必要です（pip install onnxruntime）。手ぶれ補正のみ行います',
+                   'Rectification needs onnxruntime (pip install onnxruntime); stabilizing only'),
     'live_mode_stab': ('只防抖', '手ぶれ補正のみ', 'stabilize only'),
     'live_mode_screen': ('回正（屏幕）', '正面補正（画面）', 'rectify (screen)'),
     'live_mode_buttons': ('回正（屏幕 + 按键）', '正面補正（画面＋ボタン）', 'rectify (screen + buttons)'),

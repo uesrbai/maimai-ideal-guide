@@ -419,6 +419,11 @@ def run(a, log=print):
     mode = a.mode or ('buttons' if model else 'stab')
     if mode != 'stab' and not model:
         log(i18n.t('live_nomodel')); mode = 'stab'
+    if mode != 'stab' and model.endswith('.onnx'):
+        try:
+            import onnxruntime  # noqa: F401
+        except ImportError:
+            log(i18n.t('live_noort')); mode = 'stab'
     D = max(1, int(round(a.delay * fps)))
     proc, abuf, w, h = start_input(a.input, fmt, extra, w, h, fps, audio, pace, a.max_height)
     fb = w * h * 3

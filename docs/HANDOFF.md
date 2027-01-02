@@ -584,3 +584,6 @@ python stabilize.py sdr.mp4 lockJ.npz out_stab
   - 近拍片段上“按键在画面里的比例”从 0.93 变成 0.16（实际约 0.38）——但这个片段是新视频的裁切，新视频在训练集里，不算独立验证。
   - 模型没有发布：在用户自己的视频上训练的，发布前要问用户。
 - **IMG_5980 伪视频端到端锁错（老问题，不是最近改坏的）**：`calibrate.py` 在这段上“判定点不够清楚”，保持粗定位，8 点误差中位约 64 px（转了约 6°）。用 852f963（仅内屏改动之前）跑结果逐位相同。留一法模拟校准（`test_autoinit.sh`）给 5980 的 2.0 px 没覆盖这种情况。
+- **模型随代码发布**（用户决定放进仓库，不用 Release）：`maimai_rectify/assets/mvnet.onnx`（1 MB）+ `mvnet.json`（训练数据、验证数字）。`maiig live` 找模型的顺序：`MAIIG_MVNET` → `~/.maiig/models/mvnet.onnx` → 自带的。
+  因为人人都有模型了，`maiig live` 默认就是回正；没装 onnxruntime 时自动退回只防抖（不崩）。干净用户目录下测过能自动用上自带模型。
+  自动更新也认 `mvnet.onnx`（以后要用 Release `models` 发布时：`tools/publish_model.sh mvnet.onnx`，这个会话不能建 Release，要在网页上建）。以后重新训练直接覆盖这个文件（每次仓库多存约 1 MB）。

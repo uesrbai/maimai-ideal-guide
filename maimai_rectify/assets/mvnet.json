@@ -1,0 +1,10 @@
+{
+  "model": "mvnet.onnx",
+  "trained": "2027-01-02",
+  "input": "当前帧 + 前 2 帧（间隔 2 帧），等比缩放补边到 320x320",
+  "train_data": "6306 个片段：新视频 1920、IMG_5575 1378、只拍内屏的裁切 898、IMG_4861 / IMG_5044 伪视频 671",
+  "held_out": "IMG_5142（不参加训练）",
+  "val_IMG_5142": {"dot_p50_px": 1.6, "dot_p90_px": 4.9, "key_p50_px": 11.3, "visibility_acc": 0.92, "scene_acc": 1.0, "unit": "1080 宽像素"},
+  "live_IMG_5142_delay2s": {"vs_offline_lock_p50_px": 3.6, "vs_offline_lock_p95_px": 6.2, "shake_p95_px": 0.16},
+  "trained_on": "4 核 CPU，88 分钟，16 轮（存的是第 12 轮）"
+}
