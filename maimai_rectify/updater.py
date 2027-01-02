@@ -8,7 +8,7 @@
 怎么更新程序：
   - 装在 git 仓库里（开发者 clone 的）：git pull --ff-only
   - 其他（一键启动脚本、pip / pipx 装的）：pip 从 GitHub 下载 main 分支的源码包重新安装（不需要装 git）
-模型装到 ~/.maiig/models/（kpnet.onnx、yolo_pose.pt），maiig run 自动找到。
+模型装到 ~/.maiig/models/（kpnet.onnx、yolo_pose.pt、mvnet.onnx），maiig run / maiig live 自动找到。
 记录在 ~/.maiig/installed.json；设置在 ~/.maiig/config.json。只用 Python 标准库。
 """
 import hashlib, json, os, subprocess, sys, time, urllib.request
@@ -19,7 +19,7 @@ BASE = os.path.join(os.path.expanduser('~'), '.maiig')
 STATE = os.path.join(BASE, 'installed.json')
 CONFIG = os.path.join(BASE, 'config.json')
 MODELS = os.path.join(BASE, 'models')
-MODEL_FILES = {'kpnet.onnx': 'kpnet.onnx', 'yolo_pose.pt': 'yolo_pose.pt'}   # Release 资产名 -> 本地文件名
+MODEL_FILES = {'kpnet.onnx': 'kpnet.onnx', 'yolo_pose.pt': 'yolo_pose.pt', 'mvnet.onnx': 'mvnet.onnx'}   # Release 资产名 -> 本地文件名
 HERE = os.path.dirname(os.path.abspath(__file__))
 REPO_ROOT = os.path.dirname(HERE)
 
